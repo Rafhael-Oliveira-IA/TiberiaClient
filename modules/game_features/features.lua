@@ -250,6 +250,9 @@ function updateFeatures(version)
       --g_game.enableFeature(GameSendWorldName)
       g_game.enableFeature(GamePlayerStateU32)
       g_game.enableFeature(GameTibia12Protocol)
+            -- Crystal/Canary serializes tier only for classified items; forcing
+            -- GameItemTierByte consumes tile skip bytes as tier and desyncs map parse.
+            g_game.disableFeature(GameItemTierByte)
       -- Modern protocol (Tibia 12+/15.x, Canary/crystalserver) framing:
       --   * The initial login CHALLENGE (server-sends-first, 0x1F) still
       --     arrives with an adler32 checksum, so GameProtocolChecksum MUST stay
@@ -287,12 +290,9 @@ function updateFeatures(version)
     if(version >= 1524) then
       g_game.enableFeature(GameModernClient)
 
-      -- Custom server upgrade system: per-item upgrade level badge (green=weapon,
-      -- blue=set). Enabled now that crystalserver's ProtocolGame::AddItem() appends the
-      -- matching U8 (upgrade_level) at the end for !oldProtocol. Both sides MUST ship
-      -- together: with the feature on, the client reads that byte for every item, so a
-      -- server without the append would desync every item parse.
-      g_game.enableFeature(GameItemUpgradeSystem)
+            -- Keep disabled unless the server explicitly appends an upgrade-level U8 in
+            -- ProtocolGame::AddItem(). Crystal's 15.24 AddItem currently does not send it.
+            g_game.disableFeature(GameItemUpgradeSystem)
     end
 
     modules.game_things.load()

@@ -64,23 +64,67 @@ local sortButtons = {
 local enableCategories = { 17, 18, 19, 20, 21, 27, 32 }
 local enableClassification = {1, 3, 7, 8, 15, 17, 18, 19, 20, 21, 24, 27, 32 }
 
+local function setIgnoreEqualFocusSafe(widget)
+	if widget and widget.setIgnoreEqualFocus then
+		widget:setIgnoreEqualFocus(true)
+	end
+end
+
+local function isOfflimitSafe(label)
+	return label and label.isOfflimit and label:isOfflimit()
+end
+
+local function isTextWrapedSafe(label)
+	return label and label.isTextWraped and label:isTextWraped()
+end
+
+local isClosingMarket = false
+local marketOpenRequested = false
+local suppressEnterUntil = 0
+local marketDebug = true
+
+local function marketLog(message)
+	if not marketDebug then
+		return
+	end
+	consoleln('[market-debug] ' .. tostring(message))
+end
+
+local function safeCall(fn, ...)
+	if type(fn) ~= 'function' then
+		return false
+	end
+
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		perror('[market] ' .. tostring(err))
+	end
+
+	return ok
+end
+
+local function hideFromServer()
+	marketLog('hideFromServer() called')
+	hide(true)
+end
+
 function init()
   marketWindow = g_ui.displayUI('t_market')
   mainMarket = marketWindow.contentPanel.mainMarket
   marketWindow.contentPanel.lockerOnly.onCheckChange = function(self, checked) toggleShowLockerOnly(self, checked) end
 
-  hide()
+	hide(true)
   mainMarket.createOfferSell:setChecked(true)
   connect(g_game, {
 	onUpdateResourceValue = onUpdateResourceValue,
-	onGameEnd = hide,
-	onGameStart = hide,
+	onGameEnd = hideFromServer,
+	onGameStart = hideFromServer,
 	onMarketEnter = onMarketEnter,
 	onMarketBrowse = onMarketBrowse,
 	onMarketDetail = onMarketDetail,
 	onParseMyOffers = MarketOwnOffers.onParseMyOffers,
 	onParseMarketHistory = MarketHistory.onParseMarketHistory,
-	onMarketLeave = hide,
+	onMarketLeave = hideFromServer,
 	onCoinBalance = onCoinBalance,
   })
 
@@ -96,14 +140,14 @@ function terminate()
 
    disconnect(g_game, {
 	  onUpdateResourceValue = onUpdateResourceValue,
-	  onGameStart = hide,
-	  onGameEnd = hide,
+	  onGameStart = hideFromServer,
+	  onGameEnd = hideFromServer,
 	  onMarketEnter = onMarketEnter,
 	  onMarketBrowse = onMarketBrowse,
 	  onMarketDetail = onMarketDetail,
 	  onParseMyOffers = MarketOwnOffers.onParseMyOffers,
 	  onParseMarketHistory = MarketHistory.onParseMarketHistory,
-	  onMarketLeave = hide,
+	  onMarketLeave = hideFromServer,
 	  onCoinBalance = onCoinBalance,
 	})
 
@@ -114,11 +158,13 @@ function terminate()
 end
 
 function toggle()
+	marketLog('toggle() visible=' .. tostring(marketWindow and marketWindow:isVisible()))
   if marketWindow:isVisible() then
-    marketWindow:hide()
-	g_client.setInputLockWidget(nil)
-	modules.game_console.getConsole():focus()
+	hide()
   else
+		marketOpenRequested = true
+		suppressEnterUntil = 0
+		marketLog('requesting openMarket()')
     if g_game.openMarket then
       g_game.openMarket()
     end
@@ -128,31 +174,88 @@ function toggle()
   end
 end
 
-function hide()
+function hide(skipServerLeave)
+	if not marketWindow or isClosingMarket then
+		marketLog('hide() skipped: no window or already closing')
+		return
+	end
+
+	local wasVisible = marketWindow:isVisible()
+	marketLog('hide() start skipServerLeave=' .. tostring(skipServerLeave) .. ' wasVisible=' .. tostring(wasVisible))
+
+	if skipServerLeave and not marketWindow:isVisible() then
+		marketLog('hide() skipped: server close while already hidden')
+		return
+	end
+
+	isClosingMarket = true
+	marketOpenRequested = false
+	if not skipServerLeave and wasVisible then
+		suppressEnterUntil = g_clock.millis() + 1200
+		marketLog('suppressEnterUntil=' .. tostring(suppressEnterUntil))
+	end
 	local benchmark = g_clock.millis()
-	local mainMarket = marketWindow.contentPanel:getChildById('mainMarket')
-	local detailsMarket = marketWindow.contentPanel:getChildById('detailsMarket')
-	local closeButton = marketWindow.contentPanel:getChildById('closeButton')
-	local marketButton = marketWindow.contentPanel:getChildById('marketButton')
-	mainMarket:setVisible(true)
-	closeButton:setVisible(true)
-  	detailsMarket:setVisible(false)
-  	marketButton:setVisible(false)
+	local ok, err = pcall(function()
+		local contentPanel = marketWindow.contentPanel
+		local localMainMarket = contentPanel and contentPanel:getChildById('mainMarket')
+		local detailsMarket = contentPanel and contentPanel:getChildById('detailsMarket')
+		local closeButton = contentPanel and contentPanel:getChildById('closeButton')
+		local marketButton = contentPanel and contentPanel:getChildById('marketButton')
 
-	onClearMainMarket(true)
-	marketWindow:hide()
-	g_client.setInputLockWidget(nil)
-	onClearSearch()
+		if localMainMarket and localMainMarket.setVisible then
+			localMainMarket:setVisible(true)
+		end
+		if closeButton and closeButton.setVisible then
+			closeButton:setVisible(true)
+		end
+		if detailsMarket and detailsMarket.setVisible then
+			detailsMarket:setVisible(false)
+		end
+		if marketButton and marketButton.setVisible then
+			marketButton:setVisible(false)
+		end
 
-	g_game.doThing(false)
-	g_game.sendMarketLeave()
-	g_game.doThing(true)
-  	lastSelectedItem = {}
-	modules.game_console.getConsole():focus()
-	consoleln("Market loaded in " .. (g_clock.millis() - benchmark) / 1000 .. " seconds.")
+		if marketWindow.hide then
+			marketWindow:hide()
+		end
+		g_client.setInputLockWidget(nil)
+
+		safeCall(onClearMainMarket, true)
+		safeCall(onClearSearch, false, true)
+
+		if not skipServerLeave and g_game and g_game.sendMarketLeave then
+			marketLog('sending sendMarketLeave()')
+			if g_game.doThing then
+				g_game.doThing(false)
+			end
+			safeCall(g_game.sendMarketLeave)
+			if g_game.doThing then
+				g_game.doThing(true)
+			end
+		end
+
+		lastSelectedItem = {}
+		safeCall(function()
+			modules.game_console.getConsole():focus()
+		end)
+		if not skipServerLeave then
+			safeCall(function()
+				consoleln("Market loaded in " .. (g_clock.millis() - benchmark) / 1000 .. " seconds.")
+			end)
+		end
+	end)
+
+	if not ok then
+		perror('[market] ' .. tostring(err))
+	end
+
+	isClosingMarket = false
+	marketLog('hide() end')
 end
 
 function show()
+	marketOpenRequested = true
+	marketLog('show()')
   marketWindow:show(true)
   g_client.setInputLockWidget(marketWindow)
   marketWindow.contentPanel.searchText:focus()
@@ -293,9 +396,9 @@ function onCoinBalance(coins, transferableCoins)
 	local coinTooltip = {}
 
 	setStringColor(coinTooltip, "Total Astra Coins: " .. comma_value(coins + transferableCoins), "#3f3f3f")
-	setStringColor(coinTooltip, " £", "#f7e6fe")
+	setStringColor(coinTooltip, " ï¿½", "#f7e6fe")
 	setStringColor(coinTooltip, "\nIncluded transferable Astra Coins: " .. comma_value(transferableCoins), "#3f3f3f")
-	setStringColor(coinTooltip, " ¢", "#f7e6fe")
+	setStringColor(coinTooltip, " ï¿½", "#f7e6fe")
 
 	marketWindow.contentPanel.coinPanel.gold:setText(comma_value(transferableCoins))
 	marketWindow.contentPanel.coinPanel.gold:setTooltip(coinTooltip)
@@ -372,16 +475,34 @@ function configureList()
 	end
 
 	categoryList = {}
-	for k, v in pairs(g_things.getMarketCategories()) do
-		table.insert(categoryList, {k, v})
+	local MarketCategoryNames = {}
+	for name, id in pairs(MarketCategory) do
+		if name ~= "First" and name ~= "Last" and name ~= "All" then
+			MarketCategoryNames[id] = name:gsub("(%l)(%u)", "%1 %2")
+		end
+	end
+
+	for _, catId in ipairs(g_things.getMarketCategories()) do
+		table.insert(categoryList, {catId, MarketCategoryNames[catId] or ("Category " .. catId)})
 	end
 
 	table.insert(categoryList, {MarketCategory.WeaponsAll, "Weapons: All"})
-	table.sort(categoryList, function(a, b) return a[2] < b[2] end)
+	table.sort(categoryList, function(a, b)
+		return tostring(a[2] or ""):lower() < tostring(b[2] or ""):lower()
+	end)
 end
 
 -- Main Window
 function onMarketEnter(offerCount, items)
+	marketLog('onMarketEnter() offerCount=' .. tostring(offerCount) .. ' requested=' .. tostring(marketOpenRequested) .. ' suppressUntil=' .. tostring(suppressEnterUntil) .. ' now=' .. tostring(g_clock.millis()))
+	if suppressEnterUntil > g_clock.millis() then
+		marketLog('onMarketEnter() ignored due to suppress window; sending leave')
+		safeCall(g_game.sendMarketLeave)
+		return
+	end
+
+	marketOpenRequested = true
+
 	configureList()
 	depotLockerItems = items
 
@@ -483,7 +604,7 @@ function onMarketBrowse(itemID, tier, buyList, sellList)
 		widget.name:setText(short_text(data.holder, 15))
 		widget.amount:setText(data.amount)
 		widget.endAt:setText(os.date("%Y-%m-%d, %H:%M:%S", data.timestamp))
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 
 		if #holder >= 15 then
 			widget.name:setTooltip(data.holder)
@@ -536,7 +657,7 @@ function onMarketBrowse(itemID, tier, buyList, sellList)
 		widget.name:setText(short_text(data.holder, 15))
 		widget.amount:setText(data.amount)
 		widget.endAt:setText(os.date("%Y-%m-%d, %H:%M:%S", data.timestamp))
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 
 		local totalPrice = data.price * data.amount
 		local unitPrice = data.price
@@ -664,7 +785,7 @@ function onSellListValueChange(scroll, value, delta)
 		widget.name:setText(short_text(data.holder, 15))
 		widget.amount:setText(data.amount)
 		widget.endAt:setText(os.date("%Y-%m-%d, %H:%M:%S", data.timestamp))
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 
 		local totalPrice = data.price * data.amount
 		local unitPrice = data.price
@@ -745,7 +866,7 @@ function onItemListValueChange(scroll, value, delta)
 
 		widget.name:setTooltip('')
 		widget.name:setText(data.marketData.name)
-		if widget.name:isOfflimit() then
+		if isOfflimitSafe(widget.name) then
 			widget.name:setText(short_text(data.marketData.name, 15))
 			widget.name:setTooltip(data.marketData.name)
 		end
@@ -755,7 +876,7 @@ function onItemListValueChange(scroll, value, delta)
 		widget.item:setTooltip(tr("%s%s%s%s", comma_value(count), "x", (count > 65000 and "+ " or " "), data.marketData.name))
 		widget.item:setTier(data.tier and data.tier or tier)
 
-		if not widget.name:isTextWraped() then
+		if not isTextWrapedSafe(widget.name) then
 			widget.name:setMarginTop(1)
 		end
 
@@ -765,6 +886,10 @@ function onItemListValueChange(scroll, value, delta)
 end
 
 function onSelectChildCategory(widget, selected, keepFilter)
+	if not selected then
+		return true
+	end
+
 	if lastSelectedCategory then
 		lastSelectedCategory:setBackgroundColor(lastSelectedCategory.color)
 		lastSelectedCategory:setColor('#c0c0c0')
@@ -832,7 +957,8 @@ function onSelectChildCategory(widget, selected, keepFilter)
 
 	local tier = sortButtons["tierFilter"] or 0
 	-- Sorted items
-	for i, itemInfo in pairs(marketItems[selected:getActionId()]) do
+	local selectedItems = marketItems[selected:getActionId()] or {}
+	for i, itemInfo in pairs(selectedItems) do
 		if not checkSortMarketOptions(itemInfo) or (showLockerOnly and getDepotItemCount(itemInfo.thingType:getId(), tier) == 0) then
 			goto continue
 		end
@@ -852,11 +978,11 @@ function onSelectChildCategory(widget, selected, keepFilter)
 		end
 
 		local widget = g_ui.createWidget('MarketItemList', itemList)
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 		widget.item:setItemId(itemInfo.thingType:getId())
 
 		widget.name:setText(itemInfo.marketData.name)
-		if widget.name:isOfflimit() then
+		if isOfflimitSafe(widget.name) then
 			widget.name:setText(short_text(itemInfo.marketData.name, 15))
 			widget.name:setTooltip(itemInfo.marketData.name)
 		end
@@ -870,7 +996,7 @@ function onSelectChildCategory(widget, selected, keepFilter)
 			widget.item:getItem():setTier(tier)
 		end
 
-		if not widget.name:isTextWraped() then
+		if not isTextWrapedSafe(widget.name) then
 			widget.name:setMarginTop(1)
 		end
 
@@ -1500,11 +1626,11 @@ function onSearchItem(textField)
 		end
 
 		local widget = g_ui.createWidget('MarketItemList', itemList)
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 		widget.item:setItemId(itemInfo.thingType:getId())
 
 		widget.name:setText(itemInfo.marketData.name)
-		if widget.name:isOfflimit() then
+		if isOfflimitSafe(widget.name) then
 			widget.name:setText(short_text(itemInfo.marketData.name, 15))
 			widget.name:setTooltip(itemInfo.marketData.name)
 		end
@@ -1518,7 +1644,7 @@ function onSearchItem(textField)
 			widget.item:getItem():setTier(tier)
 		end
 
-		if not widget.name:isTextWraped() then
+		if not isTextWrapedSafe(widget.name) then
 			widget.name:setMarginTop(1)
 		end
 
@@ -1615,6 +1741,7 @@ function onShowRedirect(item)
 		end
 	end
 
+	local tier = sortButtons["tierFilter"] or 0
 	for i, itemInfo in pairs(cache.SCROLL_MARKET_ITEMS.listData) do
 		if #cache.SCROLL_MARKET_ITEMS.listPool >= cache.SCROLL_MARKET_ITEMS.listFit then
 			break
@@ -1626,11 +1753,11 @@ function onShowRedirect(item)
 		end
 
 		local widget = g_ui.createWidget('MarketItemList', itemList)
-		widget:setIgnoreEqualFocus(true)
+		setIgnoreEqualFocusSafe(widget)
 		widget.item:setItemId(itemInfo.thingType:getId())
 
 		widget.name:setText(itemInfo.marketData.name)
-		if widget.name:isOfflimit() then
+		if isOfflimitSafe(widget.name) then
 			widget.name:setText(short_text(itemInfo.marketData.name, 15))
 			widget.name:setTooltip(itemInfo.marketData.name)
 		end
@@ -1643,7 +1770,7 @@ function onShowRedirect(item)
 		-- Tier as index
 		widget.item:getItem():setTier(itemInfo.tier)
 
-		if not widget.name:isTextWraped() then
+		if not isTextWrapedSafe(widget.name) then
 			widget.name:setMarginTop(1)
 		end
 
@@ -1681,9 +1808,11 @@ function onClearHandFilter()
 	sortButtons["twoButton"] = false
 end
 
-function onClearSearch(clearHands)
+function onClearSearch(clearHands, skipMainClear)
 	marketWindow.contentPanel.searchText:clearText(true)
-	onClearMainMarket(true)
+	if not skipMainClear then
+		onClearMainMarket(true)
+	end
 	if clearHands then
 		onClearHandFilter()
 	end

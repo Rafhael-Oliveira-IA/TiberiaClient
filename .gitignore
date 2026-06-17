@@ -14,6 +14,9 @@ characterdata/
 # Added pre-emptively to mirror koliseu-otcv8 conventions.
 config.lua
 
+# Local machine-specific helper scripts.
+build_dx_vc23.bat
+
 # Worktrees / state created by the Claude Code harness — never commit.
 .claude/
 
@@ -48,6 +51,7 @@ vc17/Debug_lib/
 vc17/Release_lib/
 vc17/DirectX/
 vc17/OpenGL/
+vc17/otclient/
 
 # vcpkg manifest-mode install tree.
 vcpkg_installed/
@@ -66,6 +70,10 @@ Makefile
 console-trace.log
 packet*.log
 otclient*.log
+records/
+
+# Generated protobuf headers from appearance/static data tooling.
+src/client/*.pb.h
 
 # --- Visual Studio user/temp files -------------------------------------------
 *.suo

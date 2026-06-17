@@ -68,6 +68,15 @@ void ProtocolGame::parseMessage(const InputMessagePtr& msg)
             AutoStat s(STATS_PACKETS, std::to_string((int)opcode));
 
             if (opcode == 0x00) {
+                if (g_game.getFeature(Otc::GameTibia12Protocol)) {
+                    // Modern crystalserver/Canary packets do not carry the legacy
+                    // Lua-runBuffer opcode (0x00). Treating raw bytes as two strings
+                    // here desyncs the stream and cascades into bogus opcodes (e.g. 0x01).
+                    prevOpcode = opcode;
+                    prevOpcodePos = opcodePos;
+                    continue;
+                }
+
                 std::string buffer = msg->getString();
                 std::string file = msg->getString();
                 try {
@@ -77,6 +86,15 @@ void ProtocolGame::parseMessage(const InputMessagePtr& msg)
                     // aborted with "getTop() <= 20".
                     g_lua.runBuffer(buffer, file);
                 } catch (...) {}
+                prevOpcode = opcode;
+                prevOpcodePos = opcodePos;
+                continue;
+            }
+
+            if (g_game.getFeature(Otc::GameTibia12Protocol) &&
+                opcode > 0 && opcode < Proto::GameServerLoginOrPendingState) {
+                // Modern protocol opcodes start at 0x0A. Ignore occasional low bytes
+                // that may appear as framing residue instead of aborting the whole packet.
                 prevOpcode = opcode;
                 prevOpcodePos = opcodePos;
                 continue;
@@ -1965,8 +1983,8 @@ void ProtocolGame::parseCreatureSkulls(const InputMessagePtr& msg)
     CreaturePtr creature = g_map.getCreatureById(id);
     if (creature)
         creature->setSkull(skull);
-    else
-        g_logger.traceError("could not get creature");
+    // Some servers emit skull updates for spectators the client doesn't know yet;
+    // ignore missing ids to avoid noisy log spam and keep parsing flowing.
 }
 
 void ProtocolGame::parseCreatureShields(const InputMessagePtr& msg)
@@ -1977,8 +1995,6 @@ void ProtocolGame::parseCreatureShields(const InputMessagePtr& msg)
     CreaturePtr creature = g_map.getCreatureById(id);
     if (creature)
         creature->setShield(shield);
-    else
-        g_logger.traceError("could not get creature");
 }
 
 void ProtocolGame::parseCreatureUnpass(const InputMessagePtr& msg)
@@ -1989,8 +2005,6 @@ void ProtocolGame::parseCreatureUnpass(const InputMessagePtr& msg)
     CreaturePtr creature = g_map.getCreatureById(id);
     if (creature)
         creature->setPassable(!unpass);
-    else
-        g_logger.traceError("could not get creature");
 }
 
 void ProtocolGame::parseEditText(const InputMessagePtr& msg)
@@ -3014,12 +3028,17 @@ void ProtocolGame::parseVipAdd(const InputMessagePtr& msg)
 void ProtocolGame::parseVipState(const InputMessagePtr& msg)
 {
     uint id = msg->getU32();
-    if (g_game.getFeature(Otc::GameLoginPending)) {
+    // crystalserver always sends status in 0xD3 (offline/online/training) on
+    // modern protocol paths. Reading it only behind GameLoginPending leaves one
+    // byte unread and desyncs the following opcode stream.
+    if (g_game.getFeature(Otc::GameLoginPending) || g_game.getFeature(Otc::GameTibia12Protocol)) {
         uint status = msg->getU8();
         g_game.processVipStateChange(id, status);
-    } else {
-        g_game.processVipStateChange(id, 1);
+        return;
     }
+
+    // Legacy fallback: old paths without explicit status imply online.
+    g_game.processVipStateChange(id, 1);
 }
 
 void ProtocolGame::parseVipLogout(const InputMessagePtr& msg)
@@ -3762,6 +3781,11 @@ void ProtocolGame::parseCyclopedia(const InputMessagePtr& msg)
     if (errorCode != 0)
         return; // server sent only [type][error] when it has no data / no permission
 
+    const auto readServerDouble = [&]() {
+        msg->getU8();  // precision
+        msg->getU32(); // scaled value
+    };
+
     switch (type) {
         case 0: { // BASEINFORMATION
             msg->getString();            // name
@@ -3813,6 +3837,136 @@ void ProtocolGame::parseCyclopedia(const InputMessagePtr& msg)
                 msg->getU8();            // element
                 msg->getU16();           // specialized magic level
             }
+            break;
+        }
+        case 13: { // OFFENCESTATS
+            // 4 skill blocks: crit chance(6 doubles), crit damage(6), life leech(5), mana leech(5)
+            for (int i = 0; i < 6; ++i) readServerDouble();
+            for (int i = 0; i < 6; ++i) readServerDouble();
+            for (int i = 0; i < 5; ++i) readServerDouble();
+            for (int i = 0; i < 5; ++i) readServerDouble();
+
+            // Onslaught totals + cleave
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            // Perfect shot range (7 entries)
+            for (int i = 0; i < 7; ++i)
+                msg->getU16();
+
+            // Flat damage/healing block
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+
+            // Weapon block (common shape across server branches)
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+            msg->getU8();
+            msg->getU16();
+            msg->getU16();
+            msg->getU8();
+            readServerDouble();
+            msg->getU8();
+            const uint8_t distanceAccuracySize = msg->getU8();
+            for (uint8_t i = 0; i < distanceAccuracySize; ++i) {
+                msg->getU8();
+                readServerDouble();
+            }
+
+            // Tail block
+            readServerDouble();
+            msg->getU16();
+            msg->getU8();
+            readServerDouble();
+            readServerDouble();
+            msg->getU8();
+            readServerDouble();
+            readServerDouble();
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+            msg->getU8();
+            msg->getU8();
+            msg->getU8();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            msg->getU8();
+            break;
+        }
+        case 14: { // DEFENCESTATS
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            msg->getU32();
+            msg->getU16();
+            readServerDouble();
+
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+
+            msg->getU16();
+            msg->getU16();
+            msg->getU8();
+            msg->getU16();
+            msg->getU16();
+            msg->getU16();
+
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            const uint8_t combats = msg->getU8();
+            for (uint8_t i = 0; i < combats; ++i) {
+                msg->getU8();
+                readServerDouble();
+            }
+            break;
+        }
+        case 15: { // MISCSTATS
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            readServerDouble();
+            readServerDouble();
+            readServerDouble();
+
+            msg->getU8(); // haveBlesses
+            msg->getU8(); // totalBlesses
+
+            const uint8_t activeConcoctions = msg->getU8();
+            for (uint8_t i = 0; i < activeConcoctions; ++i) {
+                msg->getU16();
+                msg->getU8();
+                msg->getU8();
+                msg->getU32();
+            }
+
+            msg->getU8();
+            msg->getU8();
+            msg->getU8();
+            msg->getU8();
             break;
         }
         default:
@@ -5186,9 +5340,8 @@ ItemPtr ProtocolGame::getItem(const InputMessagePtr& msg, int id, bool hasDescri
         }
     }
 
-    if (g_game.getFeature(Otc::GameItemTierByte)) {
-        item->setTier(msg->getU8());
-    } else if (g_game.getFeature(Otc::GameThingUpgradeClassification) && item->getClassification() > 0) {
+    if ((g_game.getFeature(Otc::GameItemTierByte) || g_game.getFeature(Otc::GameThingUpgradeClassification)) &&
+        item->getClassification() > 0) {
         item->setTier(msg->getU8());
     }
 

@@ -1,12 +1,23 @@
 local MarketProtocol = {}
 
+-- Client -> server requests
 local OPCODE_MARKET_OPEN = 0xF4
 local OPCODE_MARKET_LEAVE = 0xF5
 local OPCODE_MARKET_BROWSE = 0xF6
 local OPCODE_MARKET_CREATE = 0xF7
+local OPCODE_MARKET_DETAIL = 0xF8
+local OPCODE_MARKET_BROWSE_LIST = 0xF9
 local OPCODE_MARKET_CANCEL = 0xE0
 local OPCODE_MARKET_ACCEPT = 0xE1
 local OPCODE_MARKET_SEND = 0xDB
+
+-- Server -> client responses (15.24):
+-- 0xF6 enter, 0xF7 leave, 0xF8 detail, 0xF9 browse/list.
+-- Keeping these separate avoids hijacking 0xF5 (PlayerInventory).
+local OPCODE_MARKET_ENTER_IN = 0xF6
+local OPCODE_MARKET_LEAVE_IN = 0xF7
+local OPCODE_MARKET_DETAIL_IN = 0xF8
+local OPCODE_MARKET_BROWSE_IN = 0xF9
 
 local RESP_MESSAGE = 0
 local RESP_ENTER = 1
@@ -21,6 +32,15 @@ local registered = false
 local enterItems = {}
 local lastBrowseTier = 0
 
+local MARKETREQUEST_OWN_HISTORY = 1
+local MARKETREQUEST_OWN_OFFERS = 2
+local MARKETREQUEST_ITEM_BROWSE = 3
+
+local function itemHasTier(itemId)
+  local thingType = g_things.getThingType(itemId)
+  return thingType and thingType:getClassification() > 0
+end
+
 local function getProtocolGame()
   return g_game.getProtocolGame()
 end
@@ -32,24 +52,57 @@ local function sendMessage(msg)
   end
 end
 
-local function readOffer(msg)
+local function readBrowseOffer(msg)
   return {
-    counter = msg:getU32(),
     timestamp = msg:getU32(),
-    itemId = msg:getU16(),
-    itemTier = msg:getU8(),
+    counter = msg:getU16(),
     amount = msg:getU16(),
-    price = msg:getU32(),
-    holder = msg:getString(),
-    state = msg:getU8()
+    price = msg:getU64(),
+    holder = msg:getString()
   }
 end
 
-local function readOfferList(msg)
+local function readBrowseOfferList(msg)
   local offers = {}
-  local count = msg:getU16()
+  local count = msg:getU32()
   for i = 1, count do
-    offers[#offers + 1] = readOffer(msg)
+    offers[#offers + 1] = readBrowseOffer(msg)
+  end
+  return offers
+end
+
+local function readOwnOffer(msg, withState)
+  local itemId = msg:getU16()
+  local itemTier = 0
+  if itemHasTier(itemId) then
+    itemTier = msg:getU8()
+  end
+
+  local offer = {
+    itemId = itemId,
+    itemTier = itemTier,
+    amount = msg:getU16(),
+    price = msg:getU64(),
+    holder = ''
+  }
+
+  if withState then
+    offer.state = msg:getU8()
+  end
+
+  return offer
+end
+
+local function readOwnOfferList(msg, withState)
+  local offers = {}
+  local count = msg:getU32()
+  for i = 1, count do
+    local timestamp = msg:getU32()
+    local counter = msg:getU16()
+    local offer = readOwnOffer(msg, withState)
+    offer.timestamp = timestamp
+    offer.counter = counter
+    offers[#offers + 1] = offer
   end
   return offers
 end
@@ -67,78 +120,82 @@ end
 
 local function readStatistics(msg)
   local statistics = {}
-  local count = msg:getU8()
-  for i = 1, count do
+  if msg:getU8() ~= 0 then
     statistics[#statistics + 1] = {
-      timestamp = msg:getU32(),
       numTransactions = msg:getU32(),
-      totalPrice = msg:getU32(),
-      highestPrice = msg:getU32(),
-      lowestPrice = msg:getU32()
+      totalPrice = msg:getU64(),
+      highestPrice = msg:getU64(),
+      lowestPrice = msg:getU64()
     }
   end
   return statistics
 end
 
 local function parseMarketEnter(msg)
-  local balance = msg:getU64()
-  local offerCount = msg:getU16()
-  local chunkIndex = msg:getU16()
-  local lastChunk = msg:getU8() ~= 0
-  local chunkCount = msg:getU16()
+  local offerCount = msg:getU8()
+  local itemCount = msg:getU16()
+  enterItems = {}
 
-  if chunkIndex == 0 then
-    enterItems = {}
-  end
-
-  for i = 1, chunkCount do
+  for i = 1, itemCount do
     local itemId = msg:getU16()
-    msg:getU8() -- category
-    msg:getString() -- name
+    local tier = 0
+    if itemHasTier(itemId) then
+      tier = msg:getU8()
+    end
     local amount = msg:getU16()
-    local tier = msg:getU8()
     enterItems[#enterItems + 1] = { itemId, tier, amount }
   end
 
-  local player = g_game.getLocalPlayer()
-  if player and player.setResourceValue then
-    player:setResourceValue(ResourceBank, balance)
-    player:setResourceValue(ResourceInventary, 0)
-  end
-
-  if lastChunk then
-    signalcall(g_game.onMarketEnter, offerCount, enterItems)
-  end
+  signalcall(g_game.onMarketEnter, offerCount, enterItems)
 end
 
 local function parseMarketBrowse(msg)
-  local browseId = msg:getU16()
-  local buyOffers = readOfferList(msg)
-  local sellOffers = readOfferList(msg)
+  local requestType = msg:getU8()
 
-  if browseId == MARKET_REQUEST_MY_OFFERS then
+  if requestType == MARKETREQUEST_ITEM_BROWSE then
+    local browseId = msg:getU16()
+    local browseTier = 0
+    if itemHasTier(browseId) then
+      browseTier = msg:getU8()
+    end
+
+    local buyOffers = readBrowseOfferList(msg)
+    local sellOffers = readBrowseOfferList(msg)
+
+    signalcall(g_game.onMarketBrowse, browseId, browseTier, buyOffers, sellOffers)
+    return
+  end
+
+  if requestType == MARKETREQUEST_OWN_OFFERS then
+    local buyOffers = readOwnOfferList(msg, false)
+    local sellOffers = readOwnOfferList(msg, false)
     signalcall(g_game.onParseMyOffers, buyOffers, sellOffers)
-  elseif browseId == MARKET_REQUEST_MY_HISTORY then
+    return
+  end
+
+  if requestType == MARKETREQUEST_OWN_HISTORY then
+    local buyOffers = readOwnOfferList(msg, true)
+    local sellOffers = readOwnOfferList(msg, true)
     signalcall(g_game.onParseMarketHistory, buyOffers, sellOffers)
-  else
-    buyOffers = filterOffersByTier(buyOffers, lastBrowseTier or 0)
-    sellOffers = filterOffersByTier(sellOffers, lastBrowseTier or 0)
-    signalcall(g_game.onMarketBrowse, browseId, lastBrowseTier or 0, buyOffers, sellOffers)
   end
 end
 
 local function parseMarketDetail(msg)
   local itemId = msg:getU16()
+  local itemTier = 0
+  if itemHasTier(itemId) then
+    itemTier = msg:getU8()
+  end
+
+  -- Server sends a fixed list of strings/U16-empty placeholders.
   local details = {}
-  local detailCount = msg:getU8()
-  for i = 1, detailCount do
-    local detailType = msg:getU8()
-    details[detailType] = msg:getString()
+  for i = 0, 25 do
+    details[i] = msg:getString()
   end
 
   local purchase = readStatistics(msg)
   local sale = readStatistics(msg)
-  signalcall(g_game.onMarketDetail, itemId, lastBrowseTier or 0, details, purchase, sale)
+  signalcall(g_game.onMarketDetail, itemId, itemTier, details, purchase, sale)
 end
 
 local function parseMarketMessage(protocolGame, msg)
@@ -162,12 +219,43 @@ local function parseMarketMessage(protocolGame, msg)
   return true
 end
 
+local function parseMarketEnterOpcode(protocolGame, msg)
+  parseMarketEnter(msg)
+  return true
+end
+
+local function parseMarketLeaveOpcode(protocolGame, msg)
+  signalcall(g_game.onMarketLeave)
+  return true
+end
+
+local function parseMarketDetailOpcode(protocolGame, msg)
+  parseMarketDetail(msg)
+  return true
+end
+
+local function parseMarketBrowseOpcode(protocolGame, msg)
+  parseMarketBrowse(msg)
+  return true
+end
+
 function MarketProtocol.register()
   if registered then
     return
   end
+
   ProtocolGame.unregisterOpcode(OPCODE_MARKET_SEND)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_ENTER_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_LEAVE_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_DETAIL_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_BROWSE_IN)
+
   ProtocolGame.registerOpcode(OPCODE_MARKET_SEND, parseMarketMessage)
+  ProtocolGame.registerOpcode(OPCODE_MARKET_ENTER_IN, parseMarketEnterOpcode)
+  ProtocolGame.registerOpcode(OPCODE_MARKET_LEAVE_IN, parseMarketLeaveOpcode)
+  ProtocolGame.registerOpcode(OPCODE_MARKET_DETAIL_IN, parseMarketDetailOpcode)
+  ProtocolGame.registerOpcode(OPCODE_MARKET_BROWSE_IN, parseMarketBrowseOpcode)
+
   registered = true
 end
 
@@ -175,7 +263,13 @@ function MarketProtocol.unregister()
   if not registered then
     return
   end
+
   ProtocolGame.unregisterOpcode(OPCODE_MARKET_SEND)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_ENTER_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_LEAVE_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_DETAIL_IN)
+  ProtocolGame.unregisterOpcode(OPCODE_MARKET_BROWSE_IN)
+
   registered = false
   enterItems = {}
 end
@@ -196,7 +290,19 @@ function MarketProtocol.browse(browseId, tier)
   lastBrowseTier = tier or 0
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_BROWSE)
-  msg:addU16(browseId)
+
+  if browseId == MARKET_REQUEST_MY_HISTORY then
+    msg:addU8(MARKETREQUEST_OWN_HISTORY)
+  elseif browseId == MARKET_REQUEST_MY_OFFERS then
+    msg:addU8(MARKETREQUEST_OWN_OFFERS)
+  else
+    msg:addU8(MARKETREQUEST_ITEM_BROWSE)
+    msg:addU16(browseId)
+    if itemHasTier(browseId) then
+      msg:addU8(lastBrowseTier)
+    end
+  end
+
   sendMessage(msg)
 end
 
@@ -215,24 +321,28 @@ function MarketProtocol.createOffer(actionType, itemId, tier, amount, price, ano
   msg:addU8(OPCODE_MARKET_CREATE)
   msg:addU8(actionType)
   msg:addU16(itemId)
+  if itemHasTier(itemId) then
+    msg:addU8(tier or 0)
+  end
   msg:addU16(amount)
-  msg:addU32(price)
+  msg:addU64(price)
   msg:addU8(anonymous and 1 or 0)
-  msg:addU8(tier or 0)
   sendMessage(msg)
 end
 
 function MarketProtocol.cancelOffer(timestamp, counter)
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_CANCEL)
-  msg:addU32(counter)
+  msg:addU32(timestamp)
+  msg:addU16(counter)
   sendMessage(msg)
 end
 
 function MarketProtocol.acceptOffer(timestamp, counter, amount)
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_ACCEPT)
-  msg:addU32(counter)
+  msg:addU32(timestamp)
+  msg:addU16(counter)
   msg:addU16(amount)
   sendMessage(msg)
 end
