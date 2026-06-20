@@ -240,6 +240,7 @@ end
 
 function CyclopediaItems.categoryListChildFocus(self, selected)
 	if not VisibleCyclopediaPanel or VisibleCyclopediaPanel:getId() ~= 'itemDataPanel' then return end
+	if not selected then return end
 
 	if VisibleCyclopediaPanel.leftInfo.itemList then
 		VisibleCyclopediaPanel.leftInfo.itemList:destroyChildren()
@@ -286,7 +287,8 @@ function CyclopediaItems.categoryListChildFocus(self, selected)
 	end
 
 	VisibleCyclopediaPanel.leftInfo.itemList.onChildFocusChange = function(self, selected) CyclopediaItems.itemListChildFocus(self, selected) end
-	for i, itemInfo in ipairs(marketItems[selected:getActionId()]) do
+	local categoryItems = marketItems[selected:getActionId()] or {}
+	for i, itemInfo in ipairs(categoryItems) do
 		if not CyclopediaItems.checkSortOptions(itemInfo) then
 			goto Continue
 		end
@@ -602,7 +604,7 @@ function CyclopediaItems.onSearch(widget)
 			break
 		end
 
-		for i, itemInfo in ipairs(marketItems[c]) do
+		for i, itemInfo in ipairs(marketItems[c] or {}) do
 			if count >= 200 then
 				break
 			end
@@ -730,7 +732,8 @@ function CyclopediaItems.onSortFields(widget, checked)
 	end
 
 	VisibleCyclopediaPanel.leftInfo.itemList:destroyChildren()
-	for i, itemInfo in ipairs(marketItems[lastSelectedCategory:getActionId()]) do
+	local categoryItems = marketItems[lastSelectedCategory:getActionId()] or {}
+	for i, itemInfo in ipairs(categoryItems) do
 		if not CyclopediaItems.checkSortOptions(itemInfo) then
 			goto Continue
 		end
@@ -906,7 +909,7 @@ function CyclopediaItems.onRedirect(itemId)
 	CyclopediaItems.showCategories()
 
 	for c = MarketCategory.First, MarketCategory.WeaponsAll do
-		for i, itemInfo in ipairs(marketItems[c]) do
+		for i, itemInfo in ipairs(marketItems[c] or {}) do
 			if itemInfo.thingType:getId() == itemId then
 				local widget = g_ui.createWidget('ItemListLabel', VisibleCyclopediaPanel.leftInfo.itemList)
 				widget.item:setItemId(itemInfo.thingType:getId())

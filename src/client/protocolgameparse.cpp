@@ -51,6 +51,39 @@ void logUnknownThingIdOnce(const char* what, int id)
     if (logged.emplace(what, id).second)
         g_logger.error(stdext::format("server sent %s id %d which is not in the loaded assets (suppressing repeats)", what, id));
 }
+
+void readTaskCreatureDisplay(const InputMessagePtr& msg, std::map<std::string, std::string>& entry)
+{
+    auto stringify = [](uint64_t v) { return std::to_string(v); };
+
+    entry["name"] = msg->getString();
+    entry["lookType"] = stringify(msg->getU16());
+    entry["lookHead"] = stringify(msg->getU8());
+    entry["lookBody"] = stringify(msg->getU8());
+    entry["lookLegs"] = stringify(msg->getU8());
+    entry["lookFeet"] = stringify(msg->getU8());
+    entry["lookAddons"] = stringify(msg->getU8());
+}
+
+uint32_t getTaskTalismanBonusHundredths(uint8_t level, uint8_t pathIndex)
+{
+    if (level == 0)
+        return 0;
+
+    if (pathIndex == 3) {
+        if (level <= 20)
+            return static_cast<uint32_t>(level) * 100;
+
+        const uint32_t value = 2000 + static_cast<uint32_t>(level - 20) * 50;
+        return value > 10000 ? 10000 : value;
+    }
+
+    if (level <= 26)
+        return 250 + static_cast<uint32_t>(level - 1) * 50;
+
+    const uint32_t value = 1500 + static_cast<uint32_t>(level - 26) * 25;
+    return value > 5000 ? 5000 : value;
+}
 }
 
 void ProtocolGame::parseMessage(const InputMessagePtr& msg)
@@ -176,6 +209,9 @@ void ProtocolGame::parseMessage(const InputMessagePtr& msg)
                 break;
             case Proto::GameServerWeaponProficiencyCatalog:
                 parseWeaponProficiencyCatalog(msg);
+                break;
+            case Proto::GameServerTaskBoard:
+                parseTaskBoardData(msg);
                 break;
             case Proto::GameServerWeaponProficiencyInfoBatch:
                 parseWeaponProficiencyInfoBatch(msg);
@@ -1943,6 +1979,20 @@ void ProtocolGame::parseCreatureOutfit(const InputMessagePtr& msg)
     uint id = msg->getU32();
     Outfit outfit = getOutfit(msg);
 
+    g_logger.info(stdext::format(
+        "[OutfitTrace][Client][parseCreatureOutfit] creatureId=%u lookType=%d addons=%d colors=(%d,%d,%d,%d) mount=%d wings=%d aura=%d shader='%s'",
+        id,
+        outfit.getId(),
+        outfit.getAddons(),
+        outfit.getHead(),
+        outfit.getBody(),
+        outfit.getLegs(),
+        outfit.getFeet(),
+        outfit.getMount(),
+        outfit.getWings(),
+        outfit.getAura(),
+        outfit.getShader().c_str()));
+
     CreaturePtr creature = g_map.getCreatureById(id);
     if (creature)
         creature->setOutfit(outfit);
@@ -2876,6 +2926,16 @@ void ProtocolGame::parseOpenOutfitWindow(const InputMessagePtr& msg)
 {
     Outfit currentOutfit = getOutfit(msg);
 
+    g_logger.info(stdext::format(
+        "[OutfitTrace][Client][parseOpenOutfitWindow][current] lookType=%d addons=%d colors=(%d,%d,%d,%d) mount=%d",
+        currentOutfit.getId(),
+        currentOutfit.getAddons(),
+        currentOutfit.getHead(),
+        currentOutfit.getBody(),
+        currentOutfit.getLegs(),
+        currentOutfit.getFeet(),
+        currentOutfit.getMount()));
+
     // crystalserver sendOutfitWindow (modern path) writes 4 mount color bytes even
     // when lookMount == 0 (getOutfit only consumes them when mount != 0), followed
     // by the current familiar looktype.
@@ -2893,6 +2953,7 @@ void ProtocolGame::parseOpenOutfitWindow(const InputMessagePtr& msg)
 
     if (g_game.getFeature(Otc::GameNewOutfitProtocol)) {
         int outfitCount = g_game.getFeature(Otc::GameTibia12Protocol) ? msg->getU16() : msg->getU8();
+        g_logger.info(stdext::format("[OutfitTrace][Client][parseOpenOutfitWindow] outfitCount=%d", outfitCount));
         for (int i = 0; i < outfitCount; i++) {
             int outfitId = msg->getU16();
             std::string outfitName = msg->getString();
@@ -2906,6 +2967,7 @@ void ProtocolGame::parseOpenOutfitWindow(const InputMessagePtr& msg)
                 }
             }
             outfitList.push_back(std::make_tuple(outfitId, outfitName, outfitAddons));
+            g_logger.info(stdext::format("[OutfitTrace][Client][parseOpenOutfitWindow][outfit] id=%d name='%s' addons=%d", outfitId, outfitName.c_str(), outfitAddons));
         }
     } else {
         int outfitStart, outfitEnd;
@@ -2929,6 +2991,7 @@ void ProtocolGame::parseOpenOutfitWindow(const InputMessagePtr& msg)
     std::vector<std::tuple<int, std::string> > manaBarList;
     if (g_game.getFeature(Otc::GamePlayerMounts)) {
         int mountCount = g_game.getFeature(Otc::GameTibia12Protocol) ? msg->getU16() : msg->getU8();
+        g_logger.info(stdext::format("[OutfitTrace][Client][parseOpenOutfitWindow] mountCount=%d", mountCount));
         for (int i = 0; i < mountCount; ++i) {
             int mountId = msg->getU16(); // mount type
             std::string mountName = msg->getString(); // mount name
@@ -2940,6 +3003,7 @@ void ProtocolGame::parseOpenOutfitWindow(const InputMessagePtr& msg)
             }
 
             mountList.push_back(std::make_tuple(mountId, mountName));
+            g_logger.info(stdext::format("[OutfitTrace][Client][parseOpenOutfitWindow][mount] id=%d name='%s'", mountId, mountName.c_str()));
         }
     }
 
@@ -4424,6 +4488,348 @@ void ProtocolGame::parseItemDetail(const InputMessagePtr& msg)
     }
 
     g_lua.callGlobalField("g_game", "onInspection", inspectionType, itemName, item, descriptions, imbuements);
+}
+
+void ProtocolGame::parseTaskBoardData(const InputMessagePtr& msg)
+{
+    const uint8_t mode = msg->getU8();
+    switch (mode) {
+        case 0:
+            parseTaskBoardBountyData(msg);
+            break;
+        case 1:
+            parseTaskBoardWeeklyData(msg);
+            break;
+        case 2:
+            parseTaskBoardShopData(msg);
+            break;
+        default:
+            g_logger.traceError(stdext::format("parseTaskBoardData: unknown mode %d", static_cast<int>(mode)));
+            if (msg->getUnreadSize() > 0)
+                msg->skipBytes(msg->getUnreadSize());
+            break;
+    }
+}
+
+void ProtocolGame::parseTaskBoardBountyData(const InputMessagePtr& msg)
+{
+    auto stringify = [](uint64_t v) { return std::to_string(v); };
+
+    const uint8_t taskCount = msg->getU8();
+
+    std::vector<std::map<std::string, std::string>> monsters;
+    monsters.reserve(taskCount);
+
+    uint8_t state = taskCount > 0 ? 1 : 0;
+
+    for (uint8_t i = 0; i < taskCount; ++i) {
+        std::map<std::string, std::string> entry;
+
+        const uint8_t taskIndex = msg->getU8();
+        const uint16_t raceId = msg->getU16();
+        const uint16_t totalKills = msg->getU16();
+        const uint32_t rewardXp = msg->getU32();
+        const uint8_t rewardPoints = msg->getU8();
+        const uint16_t currentKills = msg->getU16();
+        const uint8_t claimState = msg->getU8();
+        const uint8_t grade = msg->getU8();
+
+        if (claimState == 2)
+            state = 3;
+        else if (claimState == 1 && state < 3)
+            state = 2;
+
+        entry["taskIndex"] = stringify(taskIndex);
+        entry["raceId"] = stringify(raceId);
+        entry["currentKills"] = stringify(currentKills);
+        entry["totalKills"] = stringify(totalKills);
+        entry["rewardXp"] = stringify(rewardXp);
+        entry["rewardPoints"] = stringify(rewardPoints);
+        entry["claimState"] = stringify(claimState);
+        entry["rarity"] = stringify(grade);
+        entry["rewardReroll"] = "1";
+        entry["isActive"] = claimState == 1 ? "1" : "0";
+        entry["isCompleted"] = claimState == 2 ? "1" : "0";
+
+        monsters.emplace_back(std::move(entry));
+    }
+
+    const uint8_t rerollPoints = msg->getU8();
+    const uint8_t rerollMode = msg->getU8();
+    const uint8_t selectedDifficulty = msg->getU8();
+
+    std::map<std::string, std::string> header;
+    header["state"] = stringify(state);
+    header["difficulty"] = stringify(selectedDifficulty + 1);
+    header["rerollPoints"] = stringify(rerollPoints);
+    header["rerollMode"] = stringify(rerollMode);
+    header["claimDaily"] = rerollMode == 0 ? "1" : "0";
+    header["rerollTimestamp"] = "0";
+    header["upgrade"] = "0";
+
+    std::vector<std::map<std::string, std::string>> talisman;
+    talisman.reserve(4);
+    for (uint8_t i = 0; i < 4; ++i) {
+        std::map<std::string, std::string> entry;
+
+        const uint8_t level = msg->getU8();
+        msg->getU8(); // multiplier2 (unused by server)
+        const uint8_t canUpgrade = msg->getU8();
+        const uint16_t upgradeCost = msg->getU16();
+
+        const uint32_t currentValue = getTaskTalismanBonusHundredths(level, i);
+        const uint32_t nextValue = canUpgrade ? getTaskTalismanBonusHundredths(level + 1, i) : 0;
+
+        entry["currentValue"] = stringify(currentValue);
+        entry["nextValue"] = stringify(nextValue);
+        entry["canUpgrade"] = canUpgrade ? "1" : "0";
+        entry["upgradeCost"] = stringify(upgradeCost);
+
+        talisman.emplace_back(std::move(entry));
+    }
+
+    const uint8_t preferredCount = msg->getU8();
+    std::vector<std::map<std::string, std::string>> preferreds;
+    preferreds.reserve(preferredCount);
+    for (uint8_t i = 0; i < preferredCount; ++i) {
+        std::map<std::string, std::string> entry;
+
+        entry["enabled"] = stringify(msg->getU8());
+        entry["preferredRaceId"] = stringify(msg->getU16());
+        entry["unwantedRaceId"] = stringify(msg->getU16());
+
+        preferreds.emplace_back(std::move(entry));
+    }
+
+    g_lua.callGlobalField("g_game", "onBountyTaskData", header, monsters, talisman, preferreds);
+}
+
+void ProtocolGame::parseTaskBoardWeeklyData(const InputMessagePtr& msg)
+{
+    auto stringify = [](uint64_t v) { return std::to_string(v); };
+
+    std::vector<std::map<std::string, std::string>> monsters;
+
+    const uint16_t anyCreatureTotal = msg->getU16();
+    const uint16_t anyCreatureKills = msg->getU16();
+    if (anyCreatureTotal > 0 || anyCreatureKills > 0) {
+        std::map<std::string, std::string> entry;
+        entry["raceId"] = "0";
+        entry["current"] = stringify(anyCreatureKills);
+        entry["total"] = stringify(anyCreatureTotal);
+        entry["state"] = (anyCreatureTotal > 0 && anyCreatureKills >= anyCreatureTotal) ? "1" : "0";
+        monsters.emplace_back(std::move(entry));
+    }
+
+    const uint8_t killTaskCount = msg->getU8();
+    monsters.reserve(monsters.size() + killTaskCount);
+    for (uint8_t i = 0; i < killTaskCount; ++i) {
+        std::map<std::string, std::string> entry;
+
+        const uint16_t raceId = msg->getU16();
+        const uint16_t total = msg->getU16();
+        const uint16_t current = msg->getU16();
+
+        entry["raceId"] = stringify(raceId);
+        entry["current"] = stringify(current);
+        entry["total"] = stringify(total);
+        entry["state"] = (total > 0 && current >= total) ? "1" : "0";
+
+        monsters.emplace_back(std::move(entry));
+    }
+
+    const uint8_t deliveryTaskCount = msg->getU8();
+    std::vector<std::map<std::string, std::string>> items;
+    items.reserve(deliveryTaskCount);
+    for (uint8_t i = 0; i < deliveryTaskCount; ++i) {
+        std::map<std::string, std::string> entry;
+
+        const uint8_t taskIndex = msg->getU8();
+        const uint16_t itemId = msg->getU16();
+        msg->getU8(); // unknown1
+        msg->getU8(); // unknown2
+        const uint32_t total = msg->getU32();
+        const uint32_t available = msg->getU32();
+        const uint8_t delivered = msg->getU8();
+
+        const uint32_t current = delivered ? total : available;
+
+        entry["taskIndex"] = stringify(taskIndex);
+        entry["itemId"] = stringify(itemId);
+        entry["clientId"] = stringify(itemId);
+        entry["current"] = stringify(current);
+        entry["total"] = stringify(total);
+        entry["claimed"] = delivered ? "1" : "0";
+        entry["state"] = (delivered != 0 || (total > 0 && available >= total)) ? "1" : "0";
+
+        items.emplace_back(std::move(entry));
+    }
+
+    const uint8_t difficultyMultiplier = msg->getU8();
+    const uint32_t killTaskRewardExp = msg->getU32();
+    const uint32_t deliveryTaskRewardExp = msg->getU32();
+    const uint8_t completedKillTasks = msg->getU8();
+    const uint8_t completedDeliveryTasks = msg->getU8();
+    const uint8_t weeklyProgressFinished = msg->getU8();
+    const uint8_t unlockedDifficulty = msg->getU8();
+    msg->getU32(); // resetTimestamp
+    const uint8_t hasExpansion = msg->getU8();
+    const uint32_t rewardHuntingTaskPoints = msg->getU32();
+    const uint32_t rewardSoulseals = msg->getU32();
+
+    std::map<std::string, std::string> header;
+    header["difficulty"] = stringify(difficultyMultiplier + 1);
+    header["maxExperience"] = stringify(killTaskRewardExp);
+    header["maxDeliveryExperience"] = stringify(deliveryTaskRewardExp);
+    header["completedKillTasks"] = stringify(completedKillTasks);
+    header["completedDeliveryTasks"] = stringify(completedDeliveryTasks);
+    header["weeklyProgress"] = stringify(weeklyProgressFinished);
+    header["pointsEarned"] = stringify(rewardHuntingTaskPoints);
+    header["soulsealsEarned"] = stringify(rewardSoulseals);
+    header["soulsealsBalance"] = "0";
+    header["needsReward"] = stringify(weeklyProgressFinished);
+    header["hasExpansion"] = stringify(hasExpansion);
+    header["remainingDays"] = "7";
+    header["totalTaskSlots"] = hasExpansion ? "9" : "6";
+    header["extraSlot"] = hasExpansion ? "1" : "0";
+    header["unlocked"] = hasExpansion ? "1" : "0";
+
+    const uint8_t totalCompletedTasks = completedKillTasks + completedDeliveryTasks;
+    uint8_t rewardMultiplier = 1;
+    if (totalCompletedTasks >= 16)
+        rewardMultiplier = 8;
+    else if (totalCompletedTasks >= 12)
+        rewardMultiplier = 5;
+    else if (totalCompletedTasks >= 8)
+        rewardMultiplier = 3;
+    else if (totalCompletedTasks >= 4)
+        rewardMultiplier = 2;
+    header["rewardMultiplier"] = stringify(rewardMultiplier);
+
+    static const uint8_t killTaskPointsByDifficulty[4] = { 25, 50, 100, 110 };
+    const uint8_t difficultyIndex = difficultyMultiplier < 4 ? difficultyMultiplier : 3;
+    header["killTaskPoints"] = stringify(killTaskPointsByDifficulty[difficultyIndex]);
+    header["deliveryTaskPoints"] = "75";
+    header["soulsealPointsPerTask"] = "1";
+
+    static const char* difficultyNames[4] = { "Beginner", "Adept", "Expert", "Master" };
+    static const uint16_t difficultyMinLevels[4] = { 1, 150, 300, 500 };
+    std::vector<std::map<std::string, std::string>> difficulties;
+    difficulties.reserve(4);
+    for (uint8_t i = 0; i < 4; ++i) {
+        std::map<std::string, std::string> entry;
+        entry["id"] = stringify(i + 1);
+        entry["name"] = difficultyNames[i];
+        entry["minLevel"] = stringify(difficultyMinLevels[i]);
+        entry["unlocked"] = i <= unlockedDifficulty ? "1" : "0";
+        difficulties.emplace_back(std::move(entry));
+    }
+
+    g_lua.callGlobalField("g_game", "onWeeklyTaskData", header, monsters, items, difficulties);
+}
+
+void ProtocolGame::parseTaskBoardShopData(const InputMessagePtr& msg)
+{
+    auto stringify = [](uint64_t v) { return std::to_string(v); };
+
+    const uint8_t offerCount = msg->getU8();
+    std::vector<std::map<std::string, std::string>> items;
+    items.reserve(offerCount);
+
+    for (uint8_t offerIndex = 0; offerIndex < offerCount; ++offerIndex) {
+        std::map<std::string, std::string> entry;
+        entry["id"] = stringify(offerIndex);
+
+        const uint8_t type = msg->getU8();
+
+        if (type == 4) {
+            const uint16_t nextPurchase = msg->getU16();
+            const uint32_t nextCost = msg->getU32();
+            const uint8_t status = msg->getU8();
+            const uint16_t currentPurchases = nextPurchase > 0 ? nextPurchase - 1 : 0;
+
+            entry["title"] = "Wheel of Destiny Promotion";
+            entry["description"] = "Increase your Wheel of Destiny promotion points.";
+            entry["type"] = "Bonus";
+            entry["bonusType"] = "wheel_of_destiny_points";
+            entry["maxPurchases"] = "50";
+            entry["currentPurchases"] = stringify(currentPurchases);
+            entry["nextCost"] = stringify(nextCost);
+            entry["price"] = stringify(nextCost);
+            entry["bought"] = status == 4 ? "1" : "0";
+            entry["purchased"] = stringify(currentPurchases);
+            entry["status"] = stringify(status);
+
+            items.emplace_back(std::move(entry));
+            continue;
+        }
+
+        const std::string name = msg->getString();
+        const std::string description = msg->getString();
+        const uint32_t looktypeOrItemId = msg->getU32();
+
+        uint8_t addon = 0;
+        uint32_t itemId2 = 0;
+        if (type == 2)
+            addon = msg->getU8();
+        else if (type == 3)
+            itemId2 = msg->getU32();
+
+        const uint32_t price = msg->getU32();
+        const uint8_t status = msg->getU8();
+
+        entry["title"] = name;
+        entry["description"] = description;
+        entry["price"] = stringify(price);
+        entry["bought"] = status == 4 ? "1" : "0";
+        entry["purchased"] = status == 4 ? "1" : "0";
+        entry["status"] = stringify(status);
+
+        switch (type) {
+            case 0: {
+                const bool isExpansion = name.find("Expansion") != std::string::npos;
+                if (isExpansion) {
+                    entry["type"] = "Expansion";
+                    entry["itemId"] = "0";
+                    entry["clientId"] = "0";
+                } else {
+                    entry["type"] = "Decoration";
+                    entry["itemId"] = stringify(looktypeOrItemId);
+                    entry["clientId"] = entry["itemId"];
+                }
+                break;
+            }
+            case 1:
+                entry["type"] = "Mount";
+                entry["lookType"] = stringify(looktypeOrItemId);
+                break;
+            case 2:
+                entry["type"] = "Outfit";
+                entry["lookType"] = stringify(looktypeOrItemId);
+                entry["addon"] = stringify(addon);
+                entry["lookHead"] = "0";
+                entry["lookBody"] = "0";
+                entry["lookLegs"] = "0";
+                entry["lookFeet"] = "0";
+                entry["lookAddons"] = entry["addon"];
+                break;
+            case 3:
+                entry["type"] = "Decoration";
+                entry["itemId"] = stringify(looktypeOrItemId);
+                entry["clientId"] = entry["itemId"];
+                entry["itemId2"] = stringify(itemId2);
+                break;
+            default:
+                entry["type"] = "Decoration";
+                entry["itemId"] = stringify(looktypeOrItemId);
+                entry["clientId"] = entry["itemId"];
+                break;
+        }
+
+        items.emplace_back(std::move(entry));
+    }
+
+    g_lua.callGlobalField("g_game", "onTaskHuntingShopData", items);
 }
 
 void ProtocolGame::parseHunting(const InputMessagePtr& msg)

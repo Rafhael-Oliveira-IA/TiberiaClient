@@ -1,5 +1,5 @@
 -- CONFIG
-APP_NAME = "AstraClient"
+APP_NAME = "Tiberia"
 APP_VERSION = 1524
 DEFAULT_LAYOUT = ""
 
@@ -19,7 +19,7 @@ FORCE_CLIENT_VERSION = true
 --   AUTO_LOGIN_PASS  = "secret"
 --   AUTO_LOGIN_HOST  = "http://127.0.0.1:3000/api/login"  -- optional
 --   AUTO_SELECT_CHAR = false  -- optional: stop at the character list
-AUTO_LOGIN_DEBUG = false
+AUTO_LOGIN_DEBUG = true
 
 -- F8 P1: developer flag — modules opt into noisy diagnostics when true
 -- (e.g. modules/game_protocol unhandled-opcode reporter). Enables the
@@ -60,7 +60,7 @@ local function loadConfig()
       createAccount = "http://127.0.0.1:3000/account/register",
       getCoinsUrl   = "http://127.0.0.1:3000/donate",
     }, {
-      Koliseu = "http://127.0.0.1:3000/api/login",
+      Testeria = "https://tiberia.com.br/login.php",
     }
   end
 
@@ -82,7 +82,7 @@ local function loadConfig()
     feedback = "",
     status   = {},
   }, {
-    Koliseu = "http://127.0.0.1:3000/api/login",
+    Testeria = "https://tiberia.com.br/login.php",
   }
 end
 
@@ -136,6 +136,7 @@ local function loadModules()
   -- game modules 500-999
   g_modules.autoLoadModules(999)
   g_modules.ensureModuleLoaded("game_interface")
+  g_modules.ensureModuleLoaded("game_huntfinder")
 
   -- mods 1000-9999
   g_modules.autoLoadModules(9999)

@@ -312,6 +312,12 @@ public:
 
     // >= 1100
     void preyAction(int slot, int actionType, int index);
+    void bountyTaskAction(int actionType, int param);
+    void weeklyTaskAction(int actionType, int param);
+    void taskHuntingShopRequest();
+    void taskHuntingShopPurchase(int itemId);
+    void bountyPreferredAction(int actionType, int slot, int raceId);
+    void bountyTalismanUpgrade(int statType);
     void preyRequest();
     void openWheel(uint32_t playerId);
     void sendApplyWheelPoints(const std::vector<uint16_t>& slotPoints, uint16_t greenGem, uint16_t redGem, uint16_t aquaGem, uint16_t purpleGem);

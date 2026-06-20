@@ -42,9 +42,9 @@ int main(int argc, const char* argv[]) {
     g_logger.setLogFile(compactName + ".log");
 
     // setup application name and version
-    g_app.setName("AstraClient");
+    g_app.setName("Tiberia.Client");
     g_app.setCompactName(compactName);
-    g_app.setVersion("3.1");
+    g_app.setVersion("1.0");
 
 #ifdef WITH_ENCRYPTION
     if (std::find(args.begin(), args.end(), "--encrypt") != args.end()) {

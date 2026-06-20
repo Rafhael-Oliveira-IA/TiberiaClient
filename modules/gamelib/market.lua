@@ -63,6 +63,7 @@ MarketDetailNames = {
 	"Classification: ",
 	"Elemental Bond: ",
 	"Mantra: ",
+	"Imbuement Effect: ",
 	"Tier: ",
 }
 

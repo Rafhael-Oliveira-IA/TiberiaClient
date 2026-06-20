@@ -41,7 +41,11 @@
 #include <GLES2/gl2ext.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#if defined(__has_include)
+#if __has_include(<EGL/eglext_angle.h>)
 #include <EGL/eglext_angle.h>
+#endif
+#endif
 #else
 #ifndef _MSC_VER
 #define GLEW_STATIC

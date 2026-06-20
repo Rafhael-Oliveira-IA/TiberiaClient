@@ -1,5 +1,5 @@
 --[[
-  Cavebot for AstraClient
+  Cavebot for TiberiaClient
   -----------------------
   A waypoint auto-walking bot mounted as a 4th tab inside the game_helper window.
 

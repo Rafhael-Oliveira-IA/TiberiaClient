@@ -81,7 +81,7 @@ TopMenu < TopMenuPanel
     margin-top: 5
     margin-left: 8
     image-source: /images/ui/discord
-    @onClick: g_platform.openUrl("https://discord.gg/astra")
+    @onClick: g_platform.openUrl("https://discord.gg/Tiberia")
   UIWidget
     id: discordLabel
     anchors.top: parent.top
@@ -92,7 +92,7 @@ TopMenu < TopMenuPanel
     font: $var-cip-font
     color: $var-text-cip-color
     text-offset: 0 -1
-    @onClick: g_platform.openUrl("https://discord.gg/astra")
+    @onClick: g_platform.openUrl("https://discord.gg/Tiberia")
     $hover !pressed:
       color: $var-text-cip-color-highlight
     $pressed:

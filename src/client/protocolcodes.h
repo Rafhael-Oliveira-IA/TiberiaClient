@@ -83,8 +83,9 @@ namespace Proto {
         GameServerProcessesRequest          = 80,
         GameServerDllsRequest               = 81,
         GameServerWindowsRequests           = 82,
+        GameServerWeaponProficiencyInfoBatch = 83, // legacy batch opcode
         GameServerWeaponProficiencyCatalog  = 90,
-        GameServerWeaponProficiencyInfoBatch = 91,
+        GameServerTaskBoard                 = 91, // crystalserver 0x5B
         GameServerWeaponProficiencyExperience = 92,
         GameServerImbuementDurations        = 93,
         GameServerOpenWheelWindow           = 95,
@@ -254,6 +255,8 @@ namespace Proto {
         ClientChangeMapAwareRange           = 66,
 
         ClientNewWalk                       = 69,
+
+        ClientTaskBoardAction               = 95, // 0x5F
 
         ClientProcessesResponse             = 80,
         ClientDllsResponse                  = 81,

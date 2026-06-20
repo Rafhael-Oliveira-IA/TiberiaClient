@@ -900,11 +900,13 @@ function EnterGame.doLoginHttp()
 
   local server = serverSelector:getText()
   local chosenServer = Servers and getServerInfoByName(server) or nil
-  if chosenServer then
-    local loginLink = chosenServer.loginLink
-    waitingForHttpResults = 1
-    HTTP.postJSON(loginLink, data, onHTTPResult)
+  local loginLink = chosenServer and chosenServer.loginLink or G.host
+  if type(loginLink) ~= 'string' or loginLink:len() < 10 then
+    return EnterGame.onError("Invalid server url: " .. tostring(loginLink))
   end
+
+  waitingForHttpResults = 1
+  HTTP.postJSON(loginLink, data, onHTTPResult)
   EnterGame.hide()
 end
 

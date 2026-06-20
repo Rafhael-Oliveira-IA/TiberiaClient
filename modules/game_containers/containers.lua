@@ -168,7 +168,13 @@ function onContainerOpen(container, previousContainer)
     if containerPanel:getChildByPos(mousePos) then
       return false
     end
-    local child = containerPanel:getNearestChild(mousePos)
+    local child = nil
+    if containerPanel.getNearestChild then
+      child = containerPanel:getNearestChild(mousePos)
+    end
+    if not child and containerPanel.getFirstChild then
+      child = containerPanel:getFirstChild()
+    end
     if child then
       child:onDrop(widget, mousePos, true)
     end

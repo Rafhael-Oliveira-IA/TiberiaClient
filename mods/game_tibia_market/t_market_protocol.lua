@@ -1,14 +1,13 @@
 local MarketProtocol = {}
 
 -- Client -> server requests
-local OPCODE_MARKET_OPEN = 0xF4
-local OPCODE_MARKET_LEAVE = 0xF5
-local OPCODE_MARKET_BROWSE = 0xF6
-local OPCODE_MARKET_CREATE = 0xF7
-local OPCODE_MARKET_DETAIL = 0xF8
-local OPCODE_MARKET_BROWSE_LIST = 0xF9
-local OPCODE_MARKET_CANCEL = 0xE0
-local OPCODE_MARKET_ACCEPT = 0xE1
+-- Server mapping (15.24): 0xF4 leave, 0xF5 browse, 0xF6 create, 0xF7 cancel, 0xF8 accept.
+-- There is no dedicated "open market" request opcode on this server branch.
+local OPCODE_MARKET_LEAVE = 0xF4
+local OPCODE_MARKET_BROWSE = 0xF5
+local OPCODE_MARKET_CREATE = 0xF6
+local OPCODE_MARKET_CANCEL = 0xF7
+local OPCODE_MARKET_ACCEPT = 0xF8
 local OPCODE_MARKET_SEND = 0xDB
 
 -- Server -> client responses (15.24):
@@ -31,6 +30,15 @@ local MARKET_REQUEST_MY_HISTORY = 0xFFFF
 local registered = false
 local enterItems = {}
 local lastBrowseTier = 0
+local marketProtocolDebug = true
+
+local function marketProtocolLog(message)
+  if not marketProtocolDebug then
+    return
+  end
+
+  consoleln('[market-protocol] ' .. tostring(message))
+end
 
 local MARKETREQUEST_OWN_HISTORY = 1
 local MARKETREQUEST_OWN_OFFERS = 2
@@ -134,6 +142,7 @@ end
 local function parseMarketEnter(msg)
   local offerCount = msg:getU8()
   local itemCount = msg:getU16()
+  marketProtocolLog('recv enter offerCount=' .. tostring(offerCount) .. ' itemCount=' .. tostring(itemCount))
   enterItems = {}
 
   for i = 1, itemCount do
@@ -151,6 +160,7 @@ end
 
 local function parseMarketBrowse(msg)
   local requestType = msg:getU8()
+  marketProtocolLog('recv browse requestType=' .. tostring(requestType))
 
   if requestType == MARKETREQUEST_ITEM_BROWSE then
     local browseId = msg:getU16()
@@ -161,6 +171,7 @@ local function parseMarketBrowse(msg)
 
     local buyOffers = readBrowseOfferList(msg)
     local sellOffers = readBrowseOfferList(msg)
+    marketProtocolLog('recv browse/item itemId=' .. tostring(browseId) .. ' tier=' .. tostring(browseTier) .. ' buy=' .. tostring(#buyOffers) .. ' sell=' .. tostring(#sellOffers))
 
     signalcall(g_game.onMarketBrowse, browseId, browseTier, buyOffers, sellOffers)
     return
@@ -169,6 +180,7 @@ local function parseMarketBrowse(msg)
   if requestType == MARKETREQUEST_OWN_OFFERS then
     local buyOffers = readOwnOfferList(msg, false)
     local sellOffers = readOwnOfferList(msg, false)
+    marketProtocolLog('recv browse/ownOffers buy=' .. tostring(#buyOffers) .. ' sell=' .. tostring(#sellOffers))
     signalcall(g_game.onParseMyOffers, buyOffers, sellOffers)
     return
   end
@@ -176,6 +188,7 @@ local function parseMarketBrowse(msg)
   if requestType == MARKETREQUEST_OWN_HISTORY then
     local buyOffers = readOwnOfferList(msg, true)
     local sellOffers = readOwnOfferList(msg, true)
+    marketProtocolLog('recv browse/ownHistory buy=' .. tostring(#buyOffers) .. ' sell=' .. tostring(#sellOffers))
     signalcall(g_game.onParseMarketHistory, buyOffers, sellOffers)
   end
 end
@@ -195,13 +208,16 @@ local function parseMarketDetail(msg)
 
   local purchase = readStatistics(msg)
   local sale = readStatistics(msg)
+  marketProtocolLog('recv detail itemId=' .. tostring(itemId) .. ' tier=' .. tostring(itemTier))
   signalcall(g_game.onMarketDetail, itemId, itemTier, details, purchase, sale)
 end
 
 local function parseMarketMessage(protocolGame, msg)
   local response = msg:getU8()
+  marketProtocolLog('recv multiplex response=' .. tostring(response))
   if response == RESP_MESSAGE then
     local message = msg:getString()
+    marketProtocolLog('recv message text=' .. tostring(message))
     if modules.game_textmessage and modules.game_textmessage.displayFailureMessage then
       modules.game_textmessage.displayFailureMessage(message)
     else
@@ -220,21 +236,25 @@ local function parseMarketMessage(protocolGame, msg)
 end
 
 local function parseMarketEnterOpcode(protocolGame, msg)
+  marketProtocolLog('recv opcode enter')
   parseMarketEnter(msg)
   return true
 end
 
 local function parseMarketLeaveOpcode(protocolGame, msg)
+  marketProtocolLog('recv opcode leave')
   signalcall(g_game.onMarketLeave)
   return true
 end
 
 local function parseMarketDetailOpcode(protocolGame, msg)
+  marketProtocolLog('recv opcode detail')
   parseMarketDetail(msg)
   return true
 end
 
 local function parseMarketBrowseOpcode(protocolGame, msg)
+  marketProtocolLog('recv opcode browse')
   parseMarketBrowse(msg)
   return true
 end
@@ -256,6 +276,7 @@ function MarketProtocol.register()
   ProtocolGame.registerOpcode(OPCODE_MARKET_DETAIL_IN, parseMarketDetailOpcode)
   ProtocolGame.registerOpcode(OPCODE_MARKET_BROWSE_IN, parseMarketBrowseOpcode)
 
+  marketProtocolLog('register handlers')
   registered = true
 end
 
@@ -270,17 +291,24 @@ function MarketProtocol.unregister()
   ProtocolGame.unregisterOpcode(OPCODE_MARKET_DETAIL_IN)
   ProtocolGame.unregisterOpcode(OPCODE_MARKET_BROWSE_IN)
 
+  marketProtocolLog('unregister handlers')
   registered = false
   enterItems = {}
 end
 
 function MarketProtocol.open()
+  -- Trigger market enter by issuing an item browse for itemId=0.
+  -- The server sends MarketEnter before validating the item id.
+  marketProtocolLog('send synthetic open via browse itemId=0')
   local msg = OutputMessage.create()
-  msg:addU8(OPCODE_MARKET_OPEN)
+  msg:addU8(OPCODE_MARKET_BROWSE)
+  msg:addU8(MARKETREQUEST_ITEM_BROWSE)
+  msg:addU16(0)
   sendMessage(msg)
 end
 
 function MarketProtocol.leave()
+  marketProtocolLog('send leave opcode=' .. tostring(OPCODE_MARKET_LEAVE))
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_LEAVE)
   sendMessage(msg)
@@ -288,6 +316,7 @@ end
 
 function MarketProtocol.browse(browseId, tier)
   lastBrowseTier = tier or 0
+  marketProtocolLog('send browse browseId=' .. tostring(browseId) .. ' tier=' .. tostring(lastBrowseTier))
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_BROWSE)
 
@@ -307,6 +336,7 @@ function MarketProtocol.browse(browseId, tier)
 end
 
 function MarketProtocol.action(action, itemId, tier)
+  marketProtocolLog('send action=' .. tostring(action) .. ' itemId=' .. tostring(itemId) .. ' tier=' .. tostring(tier or 0))
   if action == 1 then
     MarketProtocol.browse(MARKET_REQUEST_MY_HISTORY, 0)
   elseif action == 2 then
@@ -317,6 +347,7 @@ function MarketProtocol.action(action, itemId, tier)
 end
 
 function MarketProtocol.createOffer(actionType, itemId, tier, amount, price, anonymous)
+  marketProtocolLog('send createOffer type=' .. tostring(actionType) .. ' itemId=' .. tostring(itemId) .. ' tier=' .. tostring(tier or 0) .. ' amount=' .. tostring(amount) .. ' price=' .. tostring(price) .. ' anonymous=' .. tostring(anonymous and 1 or 0))
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_CREATE)
   msg:addU8(actionType)
@@ -331,6 +362,7 @@ function MarketProtocol.createOffer(actionType, itemId, tier, amount, price, ano
 end
 
 function MarketProtocol.cancelOffer(timestamp, counter)
+  marketProtocolLog('send cancelOffer timestamp=' .. tostring(timestamp) .. ' counter=' .. tostring(counter))
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_CANCEL)
   msg:addU32(timestamp)
@@ -339,6 +371,7 @@ function MarketProtocol.cancelOffer(timestamp, counter)
 end
 
 function MarketProtocol.acceptOffer(timestamp, counter, amount)
+  marketProtocolLog('send acceptOffer timestamp=' .. tostring(timestamp) .. ' counter=' .. tostring(counter) .. ' amount=' .. tostring(amount))
   local msg = OutputMessage.create()
   msg:addU8(OPCODE_MARKET_ACCEPT)
   msg:addU32(timestamp)

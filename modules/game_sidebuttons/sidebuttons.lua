@@ -8,15 +8,15 @@ isHiddenMenuActive = false
 currentOpenWidget = nil
 
 -- Hotfix when a new button is introduced
-local forceButtons = { "weaponProficiency" }
+local forceButtons = { "weaponProficiency", "taskHuntDialog", "huntFinderDialog" }
 
 local buttons = {
   "skillsButton", "battleButton", "partyList", "vipButton", "spellList", "wheel", "questLog",
   "questTracker", "unjustPoints", "preyDialog", "preyWindow", "rewardWall",
   "analytics", "compendium", "cyclopedia", "bosstiaryDialog", "bossSlots",
   "bosstiaryTracker", "bestiary", "imbueTracker", "exaltationForge",
-  "socialDialog", "lenshelpFunction", "highscore", "helper", "weaponProficiency", 
-  "manageShortcuts"
+  "socialDialog", "lenshelpFunction", "highscore", "helper", "weaponProficiency", "taskHuntDialog",
+  "huntFinderDialog", "manageShortcuts"
 }
 
 local toggleButtons = {
@@ -56,7 +56,7 @@ function init()
   end
 
   local totalLines = math.max(2, math.ceil(buttonPanel:getChildCount() / 5))
-  buttonsWindow:setHeight(77 + ((totalLines - 1) * 22))
+  buttonsWindow:setHeight(101 + ((totalLines - 1) * 22))
 
   connect(g_game, {
     onGameStart = online,
@@ -117,7 +117,7 @@ function updateSideButtons()
   end
 
   local totalLines = math.max(2, math.ceil(buttonPanel:getChildCount() / 5))
-  buttonsWindow:setHeight(77 + ((totalLines - 1) * 22))
+  buttonsWindow:setHeight(101 + ((totalLines - 1) * 22))
 end
 
 function terminate()
@@ -339,6 +339,14 @@ function executeButtonFunctionality(button)
     modules.game_helper:showTerms()
   elseif button:getParent():getId() == "weaponProficiency" then
     modules.game_proficiency.requestOpenWindow()
+  elseif button:getParent():getId() == "taskHuntDialog" then
+    if modules.game_task_hunt and modules.game_task_hunt.show then
+      modules.game_task_hunt.show()
+    end
+  elseif button:getParent():getId() == "huntFinderDialog" then
+    if modules.game_huntfinder and modules.game_huntfinder.show then
+      modules.game_huntfinder.show()
+    end
   elseif button:getParent():getId() == "manageShortcuts" then
     m_settings.toggleShortcuts()
   end
@@ -377,6 +385,14 @@ function forceCloseButton(button)
     modules.game_highscores:hide()
   elseif button:getParent():getId() == "helperDialog" then
     modules.game_helper:hide()
+  elseif button:getParent():getId() == "taskHuntDialog" then
+    if modules.game_task_hunt and modules.game_task_hunt.hide then
+      modules.game_task_hunt.hide()
+    end
+  elseif button:getParent():getId() == "huntFinderDialog" then
+    if modules.game_huntfinder and modules.game_huntfinder.hide then
+      modules.game_huntfinder.hide()
+    end
   elseif button:getParent():getId() == "manageShortcuts" then
     m_settings:hide()
   end
@@ -389,12 +405,16 @@ function toggleMainButtons()
 
   buttonsWindow.minimized = isHiddenMenuActive
   local buttonsPanel = buttonsWindow:recursiveGetChildById('buttons')
+  local battlePassMainButton = buttonsWindow:recursiveGetChildById('battlePassMainButton')
   local optionsButton = buttonsWindow:recursiveGetChildById('options')
   local logoutButton = buttonsWindow:recursiveGetChildById('logout')
   local separator = buttonsWindow:recursiveGetChildById('sep')
   local hiddenMenuButton = buttonsWindow:recursiveGetChildById('hiddenMenu')
 
   buttonsPanel:setVisible(not isHiddenMenuActive)
+  if battlePassMainButton then
+    battlePassMainButton:setVisible(not isHiddenMenuActive)
+  end
   optionsButton:setVisible(not isHiddenMenuActive)
   logoutButton:setVisible(not isHiddenMenuActive)
   separator:setVisible(not isHiddenMenuActive)

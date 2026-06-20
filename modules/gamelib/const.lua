@@ -693,7 +693,9 @@ ControlButtonNames = {
   ["helperDialog"] = "Helper",
   ["playerGuide"] = "Player Guide",
   ["manageShortcuts"] = "Manage Buttons",
-  ["weaponProficiency"] = "Weapon Proficiency"
+  ["weaponProficiency"] = "Weapon Proficiency",
+  ["taskHuntDialog"] = "Task Hunt",
+  ["huntFinderDialog"] = "Hunt Finder"
 }
 
 ControlButtonTooltips = {
@@ -724,7 +726,9 @@ ControlButtonTooltips = {
   ["helperDialog"] = "%s Helper window",
   ["playerGuide"] = "%s Player Guide widget",
   ["manageShortcuts"] = "%s Manage Control Buttons",
-  ["weaponProficiency"] = "%s Weapon Proficiency"
+  ["weaponProficiency"] = "%s Weapon Proficiency",
+  ["taskHuntDialog"] = "%s Task Hunt",
+  ["huntFinderDialog"] = "%s Hunt Finder"
 }
 
 ANALYZER_HEAL = 0

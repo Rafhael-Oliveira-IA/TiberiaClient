@@ -45,6 +45,7 @@
             "highscoresDialog",
             "helperDialog",
             "weaponProficiency",
+            "taskHuntDialog",
             "manageShortcuts"
         ]
     },

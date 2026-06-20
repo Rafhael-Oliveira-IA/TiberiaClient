@@ -896,6 +896,22 @@ void ProtocolGame::sendRequestOutfit()
 
 void ProtocolGame::sendChangeOutfit(const Outfit& outfit)
 {
+    g_logger.info(stdext::format(
+        "[OutfitTrace][Client][sendChangeOutfit] lookType=%d addons=%d colors=(%d,%d,%d,%d) mount=%d wings=%d aura=%d shader='%s' hb=%d mb=%d proto=%d",
+        outfit.getId(),
+        outfit.getAddons(),
+        outfit.getHead(),
+        outfit.getBody(),
+        outfit.getLegs(),
+        outfit.getFeet(),
+        outfit.getMount(),
+        outfit.getWings(),
+        outfit.getAura(),
+        outfit.getShader().c_str(),
+        outfit.getHealthBar(),
+        outfit.getManaBar(),
+        g_game.getProtocolVersion()));
+
     auto msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientChangeOutfit);
 
@@ -930,6 +946,9 @@ void ProtocolGame::sendChangeOutfit(const Outfit& outfit)
 
 void ProtocolGame::sendOutfitExtensionStatus(int mount, int wings, int aura, int shader, int healthBar, int manaBar)
 {
+    g_logger.info(stdext::format(
+        "[OutfitTrace][Client][sendOutfitExtensionStatus] mount=%d wings=%d aura=%d shader=%d hb=%d mb=%d", mount, wings, aura, shader, healthBar, manaBar));
+
     if(g_game.getFeature(Otc::GamePlayerMounts) || g_game.getFeature(Otc::GameWingsAndAura) || g_game.getFeature(Otc::GameOutfitShaders) || g_game.getFeature(Otc::GameHealthInfoBackground)) {
         auto msg = std::make_shared<OutputMessage>();
         msg->addU8(Proto::ClientMount);
@@ -1272,6 +1291,54 @@ void ProtocolGame::sendPreyAction(int slot, int actionType, int index)
         msg->addU16(index); // raceid
     }
     send(msg);
+}
+
+void ProtocolGame::sendTaskBoardAction(uint8_t option, uint16_t value, uint16_t extraValue)
+{
+    g_game.enableBotCall();
+    auto msg = std::make_shared<OutputMessage>();
+    msg->addU8(Proto::ClientTaskBoardAction); // 0x5F
+    msg->addU8(option);
+
+    switch (option) {
+        case 2:  // BOUNTY_CHANGE_DIFFICULTY
+        case 5:  // BOUNTY_SELECT_TASK
+        case 7:  // BOUNTY_TALISMAN_UPGRADE
+        case 8:  // WEEKLY_DELIVER
+        case 9:  // WEEKLY_SELECT_DIFFICULTY
+            msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(value, 0, 255)));
+            break;
+        case 11: // HUNTING_SHOP_BUY_OFFER
+            msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(value, 0, 255)));
+            msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(extraValue, 0, 255)));
+            break;
+        case 12: // PREFERRED_UNLOCK
+        case 13: // PREFERRED_CLEAR
+        case 14: // UNWANTED_CLEAR
+            msg->addU16(value);
+            break;
+        case 15: // PREFERRED_ASSIGN
+        case 16: // UNWANTED_ASSIGN
+            msg->addU16(value);
+            msg->addU16(extraValue);
+            break;
+        case 0:  // OPEN_BOUNTY
+        case 1:  // OPEN_WEEKLY
+        case 3:  // BOUNTY_REROLL
+        case 4:  // BOUNTY_CLAIM_DAILY
+        case 6:  // BOUNTY_CLAIM_REWARD
+        case 10: // OPEN_HUNTING_SHOP
+        case 17: // OPEN_SOULSEAL
+        case 18: // OPEN_PREFERRED
+            break;
+        default:
+            g_logger.error(stdext::format("Unknown task board action option %d", static_cast<int>(option)));
+            g_game.disableBotCall();
+            return;
+    }
+
+    send(msg);
+    g_game.disableBotCall();
 }
 
 void ProtocolGame::sendPreyRequest()

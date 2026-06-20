@@ -39,7 +39,44 @@
 #include <framework/net/packet_player.h>
 #include <framework/net/packet_recorder.h>
 
+#include <limits>
+
 Game g_game;
+
+namespace {
+
+bool validateTaskBoardParam(const char* action, const char* field, int value, int maxValue)
+{
+    if (value < 0 || value > maxValue) {
+        g_logger.warning(stdext::format("%s: invalid %s %d", action, field, value));
+        return false;
+    }
+    return true;
+}
+
+bool validateTaskBoardU8Param(const char* action, const char* field, int value)
+{
+    return validateTaskBoardParam(action, field, value, std::numeric_limits<uint8_t>::max());
+}
+
+bool validateTaskBoardU16Param(const char* action, const char* field, int value)
+{
+    return validateTaskBoardParam(action, field, value, std::numeric_limits<uint16_t>::max());
+}
+
+bool validateTaskBoardPositiveU16Param(const char* action, const char* field, int value)
+{
+    if (!validateTaskBoardU16Param(action, field, value))
+        return false;
+
+    if (value == 0) {
+        g_logger.warning(stdext::format("%s: invalid %s %d", action, field, value));
+        return false;
+    }
+    return true;
+}
+
+} // namespace
 
 Game::Game()
 {
@@ -1164,6 +1201,22 @@ void Game::changeOutfit(const Outfit& outfit)
 {
     if(!canPerformGameAction())
         return;
+
+    g_logger.info(stdext::format(
+        "[OutfitTrace][Client][Game::changeOutfit] lookType=%d addons=%d colors=(%d,%d,%d,%d) mount=%d wings=%d aura=%d shader='%s' hb=%d mb=%d",
+        outfit.getId(),
+        outfit.getAddons(),
+        outfit.getHead(),
+        outfit.getBody(),
+        outfit.getLegs(),
+        outfit.getFeet(),
+        outfit.getMount(),
+        outfit.getWings(),
+        outfit.getAura(),
+        outfit.getShader().c_str(),
+        outfit.getHealthBar(),
+        outfit.getManaBar()));
+
     m_protocolGame->sendChangeOutfit(outfit);
 }
 
@@ -1509,6 +1562,136 @@ void Game::preyAction(int slot, int actionType, int index)
     if (!canPerformGameAction())
         return;
     m_protocolGame->sendPreyAction(slot, actionType, index);
+}
+
+void Game::bountyTaskAction(int actionType, int param)
+{
+    if (!canPerformGameAction())
+        return;
+
+    switch (actionType) {
+        case 0: // ACTION_REROLL
+            m_protocolGame->sendTaskBoardAction(3);
+            break;
+        case 1: // ACTION_SELECT
+            if (!validateTaskBoardU8Param("bountyTaskAction", "param", param))
+                return;
+            m_protocolGame->sendTaskBoardAction(5, static_cast<uint16_t>(param));
+            break;
+        case 2: // ACTION_CLAIM_REWARD
+            m_protocolGame->sendTaskBoardAction(6);
+            break;
+        case 3: // ACTION_CHANGE_DIFFICULTY
+            if (!validateTaskBoardU8Param("bountyTaskAction", "param", param))
+                return;
+            m_protocolGame->sendTaskBoardAction(2, static_cast<uint16_t>(param));
+            break;
+        case 4: // ACTION_REQUEST
+            m_protocolGame->sendTaskBoardAction(0);
+            break;
+        case 5: // ACTION_CLAIM_DAILY
+            m_protocolGame->sendTaskBoardAction(4);
+            break;
+        default:
+            g_logger.warning(stdext::format("Unknown bounty task action type %d", actionType));
+            break;
+    }
+}
+
+void Game::weeklyTaskAction(int actionType, int param)
+{
+    if (!canPerformGameAction())
+        return;
+
+    switch (actionType) {
+        case 0: // WEEKLY_ACTION_SELECT_DIFFICULTY
+            if (!validateTaskBoardU8Param("weeklyTaskAction", "param", param))
+                return;
+            m_protocolGame->sendTaskBoardAction(9, static_cast<uint16_t>(param));
+            break;
+        case 1: // WEEKLY_ACTION_DELIVER_ITEM
+            if (!validateTaskBoardU8Param("weeklyTaskAction", "param", param))
+                return;
+            m_protocolGame->sendTaskBoardAction(8, static_cast<uint16_t>(param));
+            break;
+        case 2: // WEEKLY_ACTION_REFRESH_DATA
+            m_protocolGame->sendTaskBoardAction(1);
+            break;
+        default:
+            g_logger.warning(stdext::format("Unknown weekly task action type %d", actionType));
+            break;
+    }
+}
+
+void Game::taskHuntingShopRequest()
+{
+    if (!canPerformGameAction())
+        return;
+    m_protocolGame->sendTaskBoardAction(10);
+}
+
+void Game::taskHuntingShopPurchase(int itemId)
+{
+    if (!canPerformGameAction())
+        return;
+    if (!validateTaskBoardU8Param("taskHuntingShopPurchase", "itemId", itemId))
+        return;
+    m_protocolGame->sendTaskBoardAction(11, static_cast<uint16_t>(itemId));
+}
+
+void Game::bountyPreferredAction(int actionType, int slot, int raceId)
+{
+    if (!canPerformGameAction())
+        return;
+
+    switch (actionType) {
+        case 0: // PREFERRED_ACTION_REQUEST
+            m_protocolGame->sendTaskBoardAction(0);
+            break;
+        case 1: // PREFERRED_ACTION_BUY_SLOT
+            if (!validateTaskBoardU16Param("bountyPreferredAction", "slot", slot))
+                return;
+            m_protocolGame->sendTaskBoardAction(12, static_cast<uint16_t>(slot));
+            break;
+        case 2: // PREFERRED_ACTION_SET_PREFERRED
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "slot", slot))
+                return;
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "raceId", raceId))
+                return;
+            m_protocolGame->sendTaskBoardAction(15, static_cast<uint16_t>(slot), static_cast<uint16_t>(raceId));
+            break;
+        case 3: // PREFERRED_ACTION_SET_UNWANTED
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "slot", slot))
+                return;
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "raceId", raceId))
+                return;
+            m_protocolGame->sendTaskBoardAction(16, static_cast<uint16_t>(slot), static_cast<uint16_t>(raceId));
+            break;
+        case 4: // PREFERRED_ACTION_REMOVE_PREFERRED
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "slot", slot))
+                return;
+            m_protocolGame->sendTaskBoardAction(13, static_cast<uint16_t>(slot));
+            break;
+        case 5: // PREFERRED_ACTION_REMOVE_UNWANTED
+            if (!validateTaskBoardPositiveU16Param("bountyPreferredAction", "slot", slot))
+                return;
+            m_protocolGame->sendTaskBoardAction(14, static_cast<uint16_t>(slot));
+            break;
+        default:
+            g_logger.warning(stdext::format("Unknown bounty preferred action type %d", actionType));
+            break;
+    }
+}
+
+void Game::bountyTalismanUpgrade(int statType)
+{
+    if (!canPerformGameAction())
+        return;
+    if (statType < 0 || statType > 3) {
+        g_logger.warning(stdext::format("bountyTalismanUpgrade: invalid pathIndex %d", statType));
+        return;
+    }
+    m_protocolGame->sendTaskBoardAction(7, static_cast<uint16_t>(statType));
 }
 
 void Game::preyRequest()

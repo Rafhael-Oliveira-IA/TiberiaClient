@@ -400,7 +400,7 @@ function ImbuementItem.selectImbuementWidget(widget, imbuement)
         imbueApply.onHoverChange = function(widget, hovered, itemName, hasItem)
             local itensDetails = self.window:recursiveGetChildById("itensDetails")
             if hovered then
-                itensDetails:setText(tr("Apply the selected imbuement. This will consume the required astral sources and gold."))
+                itensDetails:setText(tr("Apply the selected imbuement. This will consume the required Tiberial sources and gold."))
             else
                 if itensDetails then
                     itensDetails:setText("")
@@ -433,7 +433,7 @@ function ImbuementItem.selectImbuementWidget(widget, imbuement)
                 Imbuement.show()
             end
 
-            self.confirmWindow = displayGeneralBox(tr('Confirm Imbuing'), tr("You are about to imbue your item with \"%s\". This will consume the required astral sources and %s\ngold coins. Do you wish to proceed?", string.capitalize(imbuement.name), comma_value(imbuement.cost)),
+            self.confirmWindow = displayGeneralBox(tr('Confirm Imbuing'), tr("You are about to imbue your item with \"%s\". This will consume the required Tiberial sources and %s\ngold coins. Do you wish to proceed?", string.capitalize(imbuement.name), comma_value(imbuement.cost)),
             { { text=tr('Yes'), callback=confirm },
                 { text=tr('No'), callback=cancelFunc },
             }, confirm, cancelFunc)

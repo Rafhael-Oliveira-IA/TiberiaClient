@@ -109,6 +109,7 @@ local function hideFromServer()
 end
 
 function init()
+	marketLog('init()')
   marketWindow = g_ui.displayUI('t_market')
   mainMarket = marketWindow.contentPanel.mainMarket
   marketWindow.contentPanel.lockerOnly.onCheckChange = function(self, checked) toggleShowLockerOnly(self, checked) end
@@ -134,6 +135,7 @@ function init()
 end
 
 function terminate()
+	marketLog('terminate() window=' .. tostring(marketWindow ~= nil))
   if terminateMarketProtocol then
     terminateMarketProtocol()
   end
@@ -194,6 +196,7 @@ function hide(skipServerLeave)
 		suppressEnterUntil = g_clock.millis() + 1200
 		marketLog('suppressEnterUntil=' .. tostring(suppressEnterUntil))
 	end
+	marketLog('hide() flags requested=' .. tostring(marketOpenRequested) .. ' isClosing=' .. tostring(isClosingMarket))
 	local benchmark = g_clock.millis()
 	local ok, err = pcall(function()
 		local contentPanel = marketWindow.contentPanel
@@ -250,12 +253,12 @@ function hide(skipServerLeave)
 	end
 
 	isClosingMarket = false
-	marketLog('hide() end')
+	marketLog('hide() end visible=' .. tostring(marketWindow and marketWindow:isVisible()) .. ' requested=' .. tostring(marketOpenRequested))
 end
 
 function show()
 	marketOpenRequested = true
-	marketLog('show()')
+	marketLog('show() visibleBefore=' .. tostring(marketWindow and marketWindow:isVisible()) .. ' isClosing=' .. tostring(isClosingMarket))
   marketWindow:show(true)
   g_client.setInputLockWidget(marketWindow)
   marketWindow.contentPanel.searchText:focus()
@@ -395,9 +398,9 @@ function onCoinBalance(coins, transferableCoins)
 	
 	local coinTooltip = {}
 
-	setStringColor(coinTooltip, "Total Astra Coins: " .. comma_value(coins + transferableCoins), "#3f3f3f")
+	setStringColor(coinTooltip, "Total Tiberia Coins: " .. comma_value(coins + transferableCoins), "#3f3f3f")
 	setStringColor(coinTooltip, " �", "#f7e6fe")
-	setStringColor(coinTooltip, "\nIncluded transferable Astra Coins: " .. comma_value(transferableCoins), "#3f3f3f")
+	setStringColor(coinTooltip, "\nIncluded transferable Tiberia Coins: " .. comma_value(transferableCoins), "#3f3f3f")
 	setStringColor(coinTooltip, " �", "#f7e6fe")
 
 	marketWindow.contentPanel.coinPanel.gold:setText(comma_value(transferableCoins))
@@ -505,6 +508,7 @@ function onMarketEnter(offerCount, items)
 
 	configureList()
 	depotLockerItems = items
+	marketLog('onMarketEnter() items=' .. tostring(items and #items or 0) .. ' visible=' .. tostring(marketWindow:isVisible()))
 
 	if marketWindow:isVisible() then
 		return
@@ -546,6 +550,7 @@ function onMarketEnter(offerCount, items)
 end
 
 function onMarketBrowse(itemID, tier, buyList, sellList)
+	marketLog('onMarketBrowse() item=' .. tostring(itemID) .. ' tier=' .. tostring(tier or 0) .. ' buy=' .. tostring(#buyList) .. ' sell=' .. tostring(#sellList) .. ' selectedEmpty=' .. tostring(table.empty(lastSelectedItem)))
 	if table.empty(lastSelectedItem) then return end
 
 	if lastItemID == itemID and lastItemTier == tier then
@@ -1901,14 +1906,17 @@ function onSortMarketFields(widget, checked)
 end
 
 function onMarketDetail(itemID, tier, details, purchase, sale)
+	marketLog('onMarketDetail() item=' .. tostring(itemID) .. ' tier=' .. tostring(tier or 0) .. ' visible=' .. tostring(marketWindow and marketWindow:isVisible()))
 	marketWindow.contentPanel.detailsMarket.detailsList:destroyChildren()
 	for i, str in pairs(details) do
-		if #str == 0 then
+		local detailText = tostring(str or '')
+		if #detailText == 0 then
 			goto continue
 		end
 
 		local widget = g_ui.createWidget('DatailsLabel', marketWindow.contentPanel.detailsMarket.detailsList)
-		widget:setText(MarketDetailNames[i + 1] .. str)
+		local detailName = MarketDetailNames[(tonumber(i) or 0) + 1] or ('Detail ' .. tostring(i) .. ': ')
+		widget:setText(detailName .. detailText)
 		:: continue ::
 	end
 

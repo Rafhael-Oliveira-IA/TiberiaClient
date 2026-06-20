@@ -1,5 +1,5 @@
 --[[
-  Scripting tab for AstraClient (3rd script of game_helper).
+  Scripting tab for TiberiaClient (3rd script of game_helper).
   --------------------------------------------------------
   A place for players to drop their own Lua scripts. Scripts are plain .lua FILES
   in the bot scripts folder (the "Open Scripts Folder" button opens it). Each file's

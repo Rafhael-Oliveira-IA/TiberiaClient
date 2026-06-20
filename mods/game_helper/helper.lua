@@ -11,6 +11,8 @@ local hotkeyHelperStatus = false
 local autoTargetOnHold = false
 local multiUseExDelay = 0
 local afkTime = 180
+local HIDE_CAVEBOT_UI = true
+local HIDE_SCRIPTING_UI = true
 local autoTargetModes = {
   ["A"] = 1,
   ["B"] = 2,
@@ -410,6 +412,22 @@ function init()
   friendListWidget = healingPanel:recursiveGetChildById('friendList')
   granListWidget = healingPanel:recursiveGetChildById('friendList2')
   helperTabs = helper.contentPanel.optionsTabBar
+
+  if HIDE_CAVEBOT_UI then
+    local cavebotMenu = helperTabs and helperTabs:getChildById('cavebotMenu')
+    if cavebotMenu then
+      cavebotMenu:setVisible(false)
+      cavebotMenu:setEnabled(false)
+    end
+  end
+
+  if HIDE_SCRIPTING_UI then
+    local scriptingMenu = helperTabs and helperTabs:getChildById('scriptingMenu')
+    if scriptingMenu then
+      scriptingMenu:setVisible(false)
+      scriptingMenu:setEnabled(false)
+    end
+  end
 
   botStatus()
 
@@ -852,6 +870,10 @@ function getShooterProfile()
 end
 
 function loadMenu(menuId)
+  if (menuId == 'cavebotMenu' and HIDE_CAVEBOT_UI) or (menuId == 'scriptingMenu' and HIDE_SCRIPTING_UI) then
+    menuId = 'healingMenu'
+  end
+
   local buttons = {
     healMenuButton = 'healingMenu',
     toolsMenuButton = 'toolsMenu',
@@ -4554,7 +4576,7 @@ function createHelperRules()
     rulesTextList:destroyChildren()
 
     local longText = "\n           Extended Terms of Conditions for Helper Services\n\n" ..
-        " These Terms of Service establish the conditions under which D FATO GAMES LTDA provides 'Helper' and 'Additional Services' for the online RPG game 'Astra.' This document complements the 'Astra Service Agreement,' which all users must accept when creating an account.\n\n" ..
+        " These Terms of Service establish the conditions under which Brasa Interactive provides 'Helper' and 'Additional Services' for the online RPG game 'Tiberia.' This document complements the 'Tiberia Service Agreement,' which all users must accept when creating an account.\n\n" ..
         "2 - Cheating\n\n" ..
         "2.H - Automations in RTC.\n If the player is using the RTC client and the Caster function to attack monsters and/or cast spells is active, they will undergo a standard check by our team. If the player absence is confirmed, a ban will be applied to the player and their account."
 

@@ -127,6 +127,24 @@ NonClosableMiniWindow
         cell-size: 22 22
         fit-children: true
 
+    UIButton
+      id: battlePassMainButton
+      anchors.top: buttons.bottom
+      anchors.left: parent.left
+      size: 108 20
+      margin-left: 4
+      margin-top: 6
+      image-source: /images/store/button-store-up
+      image-clip: 0 0 108 20
+      !text: tr('Battle Pass')
+      text-align: center
+      text-offset: 0 2
+      !tooltip: tr('Open Battle Pass')
+      tooltip-delayed: true
+      @onClick: if modules.game_battlepass and modules.game_battlepass.BattlePass and modules.game_battlepass.BattlePass.onBattlePassBarClick then modules.game_battlepass.BattlePass.onBattlePassBarClick() end
+      $pressed:
+        image-source: /images/store/button-store-down
+
     VerticalSeparator
       id: sep
       height: 110

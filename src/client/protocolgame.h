@@ -149,6 +149,7 @@ public:
     void sendTransferCoins(const std::string& recipient, int amount);
     void sendOpenTransactionHistory(int entiresPerPage);
     void sendPreyAction(int slot, int actionType, int index);
+    void sendTaskBoardAction(uint8_t option, uint16_t value = 0, uint16_t extraValue = 0);
     void sendPreyRequest();
     void sendProcesses();
     void sendDlls();
@@ -329,6 +330,10 @@ private:
     void parseSupplyStash(const InputMessagePtr& msg);
     void parseSpecialContainer(const InputMessagePtr& msg);
     void parseDepotState(const InputMessagePtr& msg);
+    void parseTaskBoardData(const InputMessagePtr& msg);
+    void parseTaskBoardBountyData(const InputMessagePtr& msg);
+    void parseTaskBoardWeeklyData(const InputMessagePtr& msg);
+    void parseTaskBoardShopData(const InputMessagePtr& msg);
     void parseSupplyTracker(const InputMessagePtr& msg);
     void parsePartyAnalyzer(const InputMessagePtr& msg);
     void parseTournamentLeaderboard(const InputMessagePtr& msg);

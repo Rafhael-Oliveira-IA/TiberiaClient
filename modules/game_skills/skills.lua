@@ -971,7 +971,7 @@ function instantlyBuyBoost()
     end
   end
 
-  local message = tr("Do you want to buy a XP boost for %s Astra Coins?", xpBoostPrice)
+  local message = tr("Do you want to buy a XP boost for %s Tiberia Coins?", xpBoostPrice)
   confirmBoostWindow = displayGeneralBox(tr('Warning'), tr(message), {
     { text=tr('Yes'), callback=yesCallback },
     { text=tr('No'), callback=noCallback },
